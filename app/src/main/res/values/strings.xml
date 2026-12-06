@@ -1,0 +1,15 @@
+<resources>
+    <string name="app_name">Environ</string>
+    <string name="tagline_observatory">Portable Environmental Intelligence Observatory</string>
+    <string name="status_observing">Observing</string>
+    <string name="status_paused">Paused</string>
+    <string name="status_idle">Standby</string>
+    <string name="evidence_measured">MEASURED</string>
+    <string name="evidence_derived">DERIVED</string>
+    <string name="evidence_inferred">INFERRED</string>
+    <string name="evidence_unknown">UNKNOWN</string>
+    <string name="mic_active_banner">MICROPHONE ACTIVE — Live acoustic acquisition in progress</string>
+    <string name="camera_active_banner">OPTICAL ANALYSIS ACTIVE — Camera luminance &amp; flicker sampling</string>
+    <string name="disclaimer_no_rf">Note: Smartphone magnetometers measure low-frequency magnetic flux (µT), not RF spectrum.</string>
+    <string name="disclaimer_thermal">Device/battery temperatures do not represent ambient room temperature.</string>
+</resources>

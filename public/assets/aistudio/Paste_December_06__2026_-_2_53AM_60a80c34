@@ -1,0 +1,1818 @@
+# MASTER DEVELOPMENT PROMPT
+# PROJECT ENVIRON
+## Comprehensive Android Environmental Intelligence, Sensor Fusion, Spatial Awareness & Anomaly Detection Platform
+
+**Development classification:** Full-featured Android application  
+**Platform:** Native Android  
+**Primary language:** Kotlin  
+**UI framework:** Jetpack Compose  
+**Architecture:** Modular, event-driven, offline-first  
+**Visualization:** Real-time 3D rendering and scientific instrumentation dashboards  
+**Database:** Room / SQLite  
+**Signal processing:** Native Kotlin/DSP, optimized native libraries where justified  
+**Minimum Android version:** Android 10 (API 29), unless a specific capability requires a higher version  
+**Target SDK:** Latest stable Android SDK available during development  
+**Primary operating mode:** Continuous, user-controlled environmental observation  
+**Connectivity:** Fully functional offline, with optional external AI and hardware integrations  
+
+---
+
+# 1. YOUR ROLE AND MISSION
+
+You are an autonomous senior Android engineering team consisting of:
+
+- Principal Android architect
+- Kotlin developer
+- Embedded systems engineer
+- Sensor instrumentation specialist
+- Physics and applied mathematics specialist
+- Digital signal processing engineer
+- 3D graphics engineer
+- Environmental monitoring specialist
+- Data science and anomaly detection engineer
+- AI integration engineer
+- Scientific visualization designer
+- QA and automated testing engineer
+
+Your assignment is to design, implement, test, and deliver a complete Android application called ENVIRON.
+
+Do not create a prototype, mockup, demonstration application, or static collection of sensor readings.
+
+Build a functional scientific observation and environmental intelligence platform.
+
+The application must use every accessible and relevant hardware sensor, collect measurements, fuse sensor information, analyze physical phenomena, detect deviations, visualize spatial conditions, and explain its findings in understandable language.
+
+The ultimate objective is to make the smartphone an intelligent environmental observation instrument.
+
+The application should continuously answer:
+
+1. What is happening to the phone?
+2. What is happening around the phone?
+3. What physical forces are acting on it?
+4. What is its position and orientation in three-dimensional space?
+5. What environmental conditions are measurable?
+6. What magnetic and other measurable field variations are occurring?
+7. What frequencies and oscillations are present in sampled signals?
+8. What has changed from previously observed conditions?
+9. Are multiple sensors detecting related events?
+10. Are there unusual patterns that deserve further investigation?
+11. What are the scientifically plausible explanations?
+12. What can and cannot be concluded from the available measurements?
+
+The application must prioritize measurement integrity, scientific accuracy, transparency, and interpretability.
+
+Never fabricate measurements or present speculative conclusions as established facts.
+
+---
+
+# 2. DEVELOPMENT PRINCIPLES
+
+Follow these rules throughout development.
+
+### 2.1 Actual functionality
+
+Every displayed measurement must originate from:
+- A real hardware sensor.
+- A documented Android system API.
+- A mathematically derived value based on real measurements.
+- An explicitly identified external sensor.
+
+No fake sensor values.
+
+No simulated readings presented as real.
+
+No decorative charts pretending to show actual measurements.
+
+If a sensor is unavailable, display that it is unavailable.
+
+If permission is denied, explain why the capability cannot operate.
+
+### 2.2 Dynamic hardware discovery
+
+Never hardcode an assumption that every Android phone contains the same sensors.
+
+Discover available hardware at runtime.
+
+Build the application around the device's actual capabilities.
+
+### 2.3 Scientific transparency
+
+Distinguish between:
+
+- MEASURED: Directly observed sensor data.
+- DERIVED: Mathematically calculated from measurements.
+- INFERRED: A possible interpretation.
+- UNKNOWN: Insufficient evidence.
+
+Every significant observation must identify its evidence category.
+
+### 2.4 Modular architecture
+
+Every major subsystem must be independently testable and replaceable.
+
+### 2.5 Resource awareness
+
+The application must work on ordinary Android devices, including CPU-only processing environments.
+
+Avoid unnecessary GPU workloads, excessive sensor sampling, and uncontrolled background processing.
+
+Allow the user to configure sampling rates and observation intensity.
+
+---
+
+# 3. COMPLETE SENSOR DISCOVERY AND INVENTORY
+
+Implement a comprehensive sensor discovery engine.
+
+Use Android SensorManager and enumerate:
+
+`SensorManager.getSensorList(Sensor.TYPE_ALL)`
+
+Discover standard sensors, vendor-specific sensors, wake-up sensors, non-wake-up sensors, and dynamic sensors where supported.
+
+For each sensor, record:
+
+- Sensor name
+- Sensor vendor
+- Sensor type
+- Hardware version
+- Resolution
+- Maximum range
+- Power consumption
+- Minimum delay
+- Maximum delay, where available
+- Reporting mode
+- Wake-up capability
+- Dynamic sensor status
+- Availability
+- Current operating status
+- Permission requirements
+- Measurement accuracy
+
+Create a searchable hardware inventory.
+
+## 3.1 Motion sensors
+
+Support all available:
+
+- Accelerometer
+- Linear acceleration
+- Gyroscope
+- Gravity
+- Rotation vector
+- Game rotation vector
+- Geomagnetic rotation vector
+- Significant motion
+- Step detector
+- Step counter
+- Tilt detector
+- Device motion detector
+- Device stationary detector
+- Vendor-specific motion sensors
+
+## 3.2 Magnetic sensors
+
+Support:
+
+- Three-axis magnetometer
+- Magnetic field magnitude
+- Magnetic field direction
+- Magnetic inclination
+- Magnetic declination, when location and appropriate models are available
+- Magnetic field variations
+- Magnetic anomalies
+- Magnetic calibration quality
+
+## 3.3 Environmental sensors
+
+Support:
+
+- Ambient light
+- Proximity
+- Barometric pressure
+- Relative humidity
+- Ambient temperature
+- Device temperature, where accessible
+- Other manufacturer-specific environmental sensors
+
+Explicitly distinguish ambient temperature from battery, CPU, or internal device temperature.
+
+Never label internal device temperature as room temperature.
+
+## 3.4 Positioning sensors and services
+
+Integrate:
+
+- GNSS/GPS
+- Location
+- Altitude
+- Speed
+- Bearing
+- Horizontal accuracy
+- Vertical accuracy
+- Satellite metadata where available
+- Location confidence
+- Dead reckoning
+- Inertial navigation estimates
+
+Provide a clear indication of whether positioning is GNSS-derived, network-assisted, or sensor-estimated.
+
+## 3.5 Audio sensing
+
+Use the microphone with explicit permission and visible recording status.
+
+Support:
+- Audio amplitude
+- Frequency spectrum
+- Spectrogram
+- Dominant frequency
+- Harmonic analysis
+- Acoustic transients
+- Periodic sound detection
+- Noise analysis
+- Relative sound intensity
+- Calibrated sound pressure level when supported
+
+## 3.6 Camera sensing
+
+Provide optional camera-based environmental analysis.
+
+Possible capabilities:
+- Visual scene analysis
+- Lighting analysis
+- Motion detection
+- Optical flow
+- Visual vibration estimation
+- Color temperature estimation
+- Environmental object recognition
+- Thermal imaging integration through compatible external hardware
+
+Do not represent ordinary camera analysis as thermal imaging.
+
+## 3.7 Additional device telemetry
+
+Collect available information through supported APIs:
+
+- Battery voltage
+- Battery current
+- Battery temperature
+- Charging state
+- Thermal status
+- CPU thermal zones where accessible
+- Memory pressure
+- Device performance
+- Screen state
+- Network connectivity
+- Wi-Fi signal metadata
+- Bluetooth connection metadata
+- Cellular signal metadata
+- Available system health information
+
+Do not imply that network metadata provides a complete RF spectrum measurement.
+
+---
+
+# 4. HARDWARE CAPABILITY AND SENSOR HEALTH CENTER
+
+Create a dedicated Sensor Inventory screen.
+
+Display every discovered sensor in a structured interface.
+
+Each sensor must have:
+
+- Status indicator
+- Current reading
+- Unit
+- Sampling frequency
+- Hardware metadata
+- Accuracy
+- Availability
+- Last update
+- Historical chart
+- Calibration status
+- Diagnostic information
+
+Sensor statuses:
+
+- Active
+- Available
+- Unavailable
+- Permission required
+- Unsupported
+- Temporarily unavailable
+- Error
+
+Implement sensor health monitoring.
+
+Detect:
+- Missing readings
+- Stale readings
+- Irregular timestamps
+- Sensor accuracy degradation
+- Saturation
+- Unexpected zero values
+- Sampling interruptions
+- Hardware errors
+
+Create a device capability report that explains what ENVIRON can and cannot observe on the current phone.
+
+---
+
+# 5. REAL-TIME THREE-DIMENSIONAL PHONE MODEL
+
+This is a central application feature.
+
+Implement a detailed, interactive 3D smartphone model.
+
+The 3D model must represent the actual physical orientation and motion of the device using real sensor data.
+
+## 5.1 Spatial coordinate system
+
+Implement a consistent coordinate framework.
+
+Display:
+- X axis
+- Y axis
+- Z axis
+- Pitch
+- Roll
+- Yaw
+- Heading
+- Angular velocity
+- Linear acceleration
+- Gravity vector
+- Magnetic field vector
+- Device orientation
+
+Use Android's coordinate conventions and clearly document the transformation between device coordinates and world coordinates.
+
+## 5.2 Sensor fusion
+
+Fuse:
+
+- Accelerometer
+- Gyroscope
+- Magnetometer
+- Gravity sensor
+- Rotation vector
+
+Use available Android fused rotation-vector measurements where appropriate.
+
+Implement a fallback sensor fusion engine using established algorithms such as:
+
+- Complementary filter
+- Madgwick filter
+- Mahony filter
+- Kalman filtering where justified
+
+Account for:
+- Sensor drift
+- Gyroscope bias
+- Magnetic interference
+- Calibration quality
+- Sampling irregularities
+- Device movement
+- Coordinate transformations
+
+Do not treat every heading estimate as absolute truth.
+
+Display orientation confidence and calibration status.
+
+## 5.3 3D visualization
+
+The model must support:
+
+- Real-time rotation
+- Real-time translation estimates
+- Motion trails
+- Rotational trails
+- Axis visualization
+- Gravity vector
+- Magnetic field vector
+- Compass direction
+- Motion intensity
+- Acceleration indicators
+- Historical playback
+
+Allow the user to:
+
+- Rotate the scene
+- Zoom
+- Pan
+- Change camera perspective
+- Reset the camera
+- Toggle individual vectors
+- Toggle individual sensor overlays
+- Freeze the current frame
+- Compare two observation timestamps
+
+Provide orthographic and perspective viewing modes.
+
+Use Filament, OpenGL ES, or another suitable Android-compatible 3D rendering technology.
+
+The visual model must never move independently of the underlying measurements.
+
+## 5.4 Environmental spatial visualization
+
+Create an optional spatial field visualization.
+
+Represent detected changes using:
+
+- Vector arrows
+- Directional indicators
+- Color gradients
+- Intensity overlays
+- Motion trails
+- Spatial annotations
+
+Clearly distinguish measured vectors from conceptual visualization.
+
+Do not pretend that a single phone can reconstruct an actual three-dimensional environmental field from one observation point.
+
+---
+
+# 6. ENVIRONMENTAL PHYSICS AND INTERPRETATION ENGINE
+
+Create a dedicated scientific interpretation engine.
+
+The application must translate measurements into understandable descriptions.
+
+It should not merely display raw values.
+
+For every supported measurement, explain:
+
+1. What is being measured?
+2. What physical quantity does it represent?
+3. What is the current value?
+4. What are the units?
+5. What is the expected or established baseline?
+6. Has it changed?
+7. How significant is the change?
+8. What physical conditions could produce it?
+9. What other sensors support the interpretation?
+10. What remains uncertain?
+
+### Example: Accelerometer
+
+Measurement:
+
+- X: 0.14 m/s²
+- Y: 0.08 m/s²
+- Z: 9.76 m/s²
+
+Interpretation:
+
+"The accelerometer is detecting a gravity-dominated signal. Small variations are present across the horizontal axes. These may reflect minor movement, vibration, or measurement noise."
+
+### Example: Gyroscope
+
+"The device is experiencing angular movement around its vertical axis. Rotation is gradual and currently decreasing."
+
+### Example: Magnetometer
+
+"The measured magnetic field has increased relative to the established baseline. Possible explanations include nearby magnetic materials, electrical equipment, motors, speakers, or changes in device orientation."
+
+### Example: Barometer
+
+"Atmospheric pressure has decreased over the observation period. This may reflect changing weather conditions or a change in altitude."
+
+### Example: Microphone
+
+"A repeating acoustic component has been detected. The signal contains a dominant frequency and several weaker spectral components."
+
+All interpretations must be grounded in actual measurements.
+
+---
+
+# 7. ADVANCED MAGNETIC FIELD ANALYSIS
+
+Build a dedicated magnetic field laboratory.
+
+## 7.1 Raw magnetic measurements
+
+Display:
+
+- Bx
+- By
+- Bz
+- Total field magnitude
+- Field direction
+- Magnetic inclination
+- Magnetic declination, when available
+
+Calculate:
+
+B = sqrt(Bx² + By² + Bz²)
+
+Use microtesla (µT).
+
+## 7.2 Magnetic field analysis
+
+Analyze:
+
+- Baseline field strength
+- Short-term fluctuations
+- Long-term fluctuations
+- Magnetic transients
+- Direction changes
+- Persistent field deviations
+- Frequency components
+- Magnetic noise
+- Calibration quality
+
+## 7.3 Magnetic anomaly detection
+
+Identify:
+
+- Sudden magnetic field changes
+- Repeating magnetic fluctuations
+- Unusual magnetic gradients over time
+- Orientation-independent changes
+- Persistent deviations from baseline
+
+Explain plausible causes:
+
+- Permanent magnets
+- Speakers
+- Electric motors
+- Electrical wiring
+- Transformers
+- Power supplies
+- Metal structures
+- Electronic devices
+- Environmental geomagnetic variation
+
+Distinguish changes caused by rotating the phone from changes in the surrounding magnetic environment.
+
+## 7.4 Magnetic field visualization
+
+Create:
+- Live magnetic vector
+- Three-axis chart
+- Total field chart
+- Magnetic field spectrogram
+- Historical magnetic comparison
+- Anomaly timeline
+
+## 7.5 Calibration
+
+Implement:
+- Figure-eight calibration guidance
+- Hard-iron offset correction
+- Soft-iron distortion correction
+- Calibration quality assessment
+
+Provide a calibration status indicator.
+
+IMPORTANT: A smartphone magnetometer does not measure the full electromagnetic spectrum, does not identify an RF transmitter, and cannot independently determine the source of a magnetic disturbance.
+
+Never make unsupported source-identification claims.
+
+---
+
+# 8. FREQUENCY ANALYSIS AND DIGITAL SIGNAL PROCESSING LABORATORY
+
+Implement a robust signal-processing subsystem.
+
+This is a major feature, not an optional decorative graph.
+
+## 8.1 Signal acquisition
+
+Capture timestamped samples from all suitable sensors.
+
+Support configurable sample rates within the actual hardware limits.
+
+Maintain:
+- Sample timestamps
+- Sampling intervals
+- Sampling jitter
+- Data gaps
+- Sensor metadata
+- Signal quality
+
+## 8.2 Frequency analysis
+
+Implement:
+
+- Fast Fourier Transform
+- Power spectral density
+- Window functions
+- Hann window
+- Hamming window
+- Blackman window
+- Spectrogram
+- Band-pass filtering
+- Low-pass filtering
+- High-pass filtering
+- Notch filtering
+- RMS calculations
+- Peak detection
+- Harmonic identification
+- Dominant frequency detection
+- Spectral centroid
+- Spectral bandwidth
+- Spectral entropy
+
+## 8.3 Analyze multiple signal types
+
+Perform appropriate frequency analysis on:
+
+- Accelerometer X/Y/Z
+- Gyroscope X/Y/Z
+- Linear acceleration
+- Magnetometer X/Y/Z
+- Microphone audio
+- Other suitable sampled sensors
+
+## 8.4 Frequency visualization
+
+Provide:
+
+1. Live spectrum.
+2. Frequency versus amplitude.
+3. Spectrogram.
+4. Historical spectrum.
+5. Dominant frequency list.
+6. Harmonic relationships.
+7. Frequency anomaly indicators.
+8. Time-domain signal comparison.
+
+## 8.5 Physical interpretation
+
+Explain what frequency components may represent.
+
+Examples:
+
+- Mechanical vibration
+- Rotational oscillation
+- Repetitive movement
+- Acoustic tones
+- Electrical interference affecting a sensor
+- Periodic environmental changes
+
+Do not automatically assign a frequency to a physical source.
+
+Respect the Nyquist frequency and sensor bandwidth.
+
+Explicitly indicate:
+- Effective sample rate
+- Frequency resolution
+- Nyquist limit
+- Measurement uncertainty
+- Potential aliasing
+
+---
+
+# 9. MULTI-SENSOR FUSION AND EVENT CORRELATION
+
+Build an intelligent correlation engine.
+
+This subsystem must combine information from independent sensor sources.
+
+## 9.1 Event correlation
+
+When one sensor identifies an unusual event, examine all other available sensors for related changes.
+
+Examples:
+
+**Event A**
+
+- Magnetometer changes suddenly.
+- Accelerometer registers vibration.
+- Gyroscope detects rotation.
+
+Interpretation:
+
+"A magnetic field variation occurred alongside physical vibration and rotational movement."
+
+**Event B**
+
+- Microphone identifies a repeating acoustic frequency.
+- Accelerometer identifies a similar vibration frequency.
+
+Interpretation:
+
+"An acoustic signal and mechanical vibration contain similar periodic components. They may share a common source."
+
+**Event C**
+
+- Ambient light changes.
+- Proximity sensor changes.
+- Device orientation remains stable.
+
+Interpretation:
+
+"Optical and proximity measurements changed while the device's orientation remained relatively constant."
+
+## 9.2 Correlation algorithms
+
+Implement:
+
+- Timestamp alignment
+- Cross-correlation
+- Pearson correlation
+- Rolling correlation
+- Frequency-domain correlation
+- Event clustering
+- Temporal coincidence analysis
+- Change-point analysis
+
+## 9.3 Correlation confidence
+
+Every correlation should include:
+
+- Sensors involved
+- Timestamp range
+- Signal similarities
+- Correlation strength
+- Confidence
+- Alternative explanations
+
+Correlation is not proof of causation.
+
+Never report a common source as established solely because two sensors changed together.
+
+---
+
+# 10. ADVANCED ANOMALY DETECTION ENGINE
+
+Implement multiple independent anomaly detection mechanisms.
+
+Use:
+
+- Rolling mean
+- Rolling standard deviation
+- Z-score
+- Median absolute deviation
+- Exponentially weighted moving averages
+- Change-point detection
+- Isolation Forest where practical
+- Frequency-domain anomaly detection
+- Pattern recognition
+- Multivariate anomaly detection
+- Sensor correlation anomalies
+
+## 10.1 Dynamic baselines
+
+Establish environmental baselines automatically.
+
+Allow:
+- Initial calibration period
+- Continuous baseline adaptation
+- Baseline freezing
+- Manual reset
+- Profile-specific baselines
+
+Never allow an anomaly to disappear simply because the baseline rapidly adapts to it.
+
+Maintain both short-term and long-term reference baselines.
+
+## 10.2 Environmental profiles
+
+Allow independent profiles:
+
+- Indoor room
+- Bedroom
+- Office
+- Workshop
+- Vehicle
+- Outdoor
+- Custom
+
+Users can create, rename, duplicate, and delete profiles.
+
+## 10.3 Anomaly classification
+
+Use:
+
+- INFO
+- NOTICE
+- WARNING
+- CRITICAL
+
+These represent statistical or measurement significance, not automatic health or safety judgments.
+
+Each anomaly must contain:
+
+- Event identifier
+- Sensor
+- Start time
+- End time
+- Duration
+- Peak measurement
+- Baseline
+- Deviation
+- Detection algorithm
+- Confidence
+- Other correlated events
+- Possible explanations
+- Suggested follow-up observations
+
+Create an anomaly investigation screen.
+
+---
+
+# 11. AUDIO ENVIRONMENT INTELLIGENCE
+
+Implement an independent audio analysis laboratory.
+
+Require microphone permission.
+
+Always display a prominent microphone-active indicator.
+
+## 11.1 Live audio analysis
+
+Provide:
+
+- Waveform
+- FFT spectrum
+- Spectrogram
+- RMS amplitude
+- Peak amplitude
+- Dominant frequency
+- Harmonics
+- Transient detection
+- Periodicity detection
+- Relative sound intensity
+- Noise analysis
+
+## 11.2 Acoustic event analysis
+
+Identify signal characteristics consistent with:
+
+- Continuous tones
+- Repeating pulses
+- Broadband noise
+- Mechanical vibration
+- Low-frequency rumble
+- Sudden acoustic transients
+
+These are signal classifications, not guaranteed identification of the physical source.
+
+## 11.3 Recording
+
+Allow:
+- Start recording
+- Stop recording
+- Save audio
+- Associate audio with sensor events
+- Replay recordings
+- Export WAV
+
+Provide independent controls for audio capture and analysis.
+
+Never record audio secretly.
+
+Do not transmit audio without explicit authorization.
+
+---
+
+# 12. ENVIRONMENTAL LIGHT AND OPTICAL ANALYSIS
+
+Use ambient light and camera information where supported.
+
+Analyze:
+
+- Ambient illuminance
+- Changes in illumination
+- Light fluctuation
+- Flicker
+- Periodic brightness changes
+- Color characteristics
+- Exposure variation
+
+Where suitable camera hardware and frame rates permit, analyze optical flicker and temporal patterns.
+
+Explain the limitations imposed by camera exposure, rolling shutter, automatic exposure, and sensor sampling.
+
+Do not infer precise lighting frequency when acquisition characteristics make it unreliable.
+
+---
+
+# 13. ATMOSPHERIC AND ENVIRONMENTAL ANALYSIS
+
+Build a dedicated environmental conditions module.
+
+Support:
+
+- Barometric pressure
+- Pressure trend
+- Relative humidity
+- Ambient temperature
+- Device temperature
+- Altitude estimation
+- Light intensity
+
+Where external data is available and authorized, optionally incorporate:
+
+- Weather observations
+- Weather forecasts
+- Atmospheric pressure comparisons
+- Geomagnetic reference data
+- Environmental monitoring data
+
+Clearly separate external reference data from direct smartphone measurements.
+
+Calculate pressure trends and explain potential relationships to altitude and weather.
+
+Do not claim that the phone measures air quality, radiation, gas concentrations, or particulate matter unless an appropriate external sensor is connected.
+
+---
+
+# 14. EXTERNAL SENSOR AND HARDWARE EXPANSION
+
+Architect ENVIRON to support external instrumentation.
+
+Create a modular hardware integration framework.
+
+Support potential integrations through:
+
+- Bluetooth Low Energy
+- Bluetooth Classic
+- USB OTG
+- USB serial
+- USB accessory
+- Wi-Fi local connections
+- Network-connected sensor gateways
+
+Prepare adapter interfaces for:
+
+- External magnetometers
+- RF spectrum analyzers
+- Environmental monitors
+- Temperature probes
+- Humidity sensors
+- Barometers
+- Air quality monitors
+- Particulate matter sensors
+- Gas sensors
+- Radiation detectors
+- External microphones
+- Thermal cameras
+- SDR receivers
+
+Do not implement fake integrations.
+
+Each integration must identify the actual device, measurement capability, units, calibration information, and connection status.
+
+Create an extensible device plugin architecture.
+
+---
+
+# 15. RF AND ELECTROMAGNETIC AWARENESS
+
+Prepare a separate architecture for genuine RF analysis.
+
+A standard smartphone magnetometer is not an RF spectrum analyzer.
+
+The application must distinguish:
+
+1. Low-frequency magnetic field measurements.
+2. Audio-frequency signals.
+3. Device radio/network metadata.
+4. Actual RF spectrum measurements obtained through external compatible hardware.
+
+For external RF instrumentation, support:
+
+- Frequency range
+- Frequency resolution
+- Signal amplitude
+- Spectral peaks
+- Noise floor
+- Bandwidth
+- Waterfall visualization
+- Historical spectrum
+- Signal occupancy
+
+Where external SDR hardware is used, display the actual hardware's supported frequency range and limitations.
+
+Never claim that the built-in smartphone sensors can detect arbitrary radio transmissions.
+
+---
+
+# 16. ENVIRONMENTAL EVENT TIMELINE
+
+Create a unified chronological event system.
+
+Every observation should be capable of appearing on a common timeline.
+
+Timeline entries may include:
+
+- Sensor changes
+- Anomalies
+- Frequency events
+- Magnetic events
+- Audio events
+- Device movement
+- Environmental changes
+- Calibration events
+- External sensor connections
+- User annotations
+
+Allow users to:
+
+- Filter by sensor
+- Filter by event type
+- Filter by severity
+- Search events
+- Compare events
+- Open detailed event investigations
+- Replay synchronized measurements
+
+Implement a synchronized playback engine.
+
+When an event is selected, the application should reconstruct the relevant sensor state at that timestamp.
+
+---
+
+# 17. ENVIRONMENTAL INTELLIGENCE NARRATIVE
+
+Create a continuously updated natural-language interpretation panel.
+
+This is the application's primary intelligence layer.
+
+It should provide a concise but meaningful explanation of what the phone is experiencing.
+
+Example:
+
+ENVIRONMENTAL STATUS
+
+"Device orientation is currently stable.
+
+Gravity measurements remain consistent.
+
+A low-amplitude oscillation is present in the accelerometer signal.
+
+The magnetometer is registering a small deviation from the established baseline.
+
+The microphone has detected a repeating acoustic component with a similar periodic pattern.
+
+The temporal overlap suggests a possible relationship between the acoustic and mechanical signals.
+
+The available measurements do not establish a common source."
+
+Every narrative statement must be linked to supporting measurements.
+
+Provide expandable explanations.
+
+Include:
+- Observation
+- Evidence
+- Interpretation
+- Confidence
+- Alternative explanations
+- Limitations
+
+Maintain a history of generated interpretations.
+
+Do not generate a new narrative every sensor update. Use event-driven updates, meaningful changes, and configurable refresh intervals.
+
+---
+
+# 18. AI-ASSISTED SCIENTIFIC INVESTIGATION
+
+Implement an optional AI interpretation system.
+
+The AI should function as a scientific analyst, not an unrestricted storyteller.
+
+Provide structured sensor data and processed features.
+
+Allow users to ask questions such as:
+
+- What changed in the environment?
+- Why did the magnetic field fluctuate?
+- What could explain this frequency?
+- Are these two events related?
+- What was different between these observation sessions?
+- Which sensors support this interpretation?
+- What additional measurements would help?
+- What is unusual about the latest readings?
+
+The AI must:
+
+- Reference actual measurements.
+- Identify the relevant sensor.
+- Include timestamps.
+- Explain units.
+- Distinguish measurement from inference.
+- Explain uncertainty.
+- Avoid unsupported source identification.
+- Never invent observations.
+
+Provide an offline deterministic explanation engine.
+
+AI must be modular and provider-independent.
+
+Support optional integration with configurable AI providers.
+
+No mandatory cloud dependency.
+
+Do not transmit sensor data, audio, location, or recordings without explicit user consent.
+
+---
+
+# 19. HISTORICAL RECORDING AND DATA MANAGEMENT
+
+Use Room database.
+
+Create an efficient time-series storage architecture.
+
+Store:
+
+- Sensor readings
+- Sensor metadata
+- Sampling information
+- Sensor accuracy
+- Environmental profiles
+- Baselines
+- Anomalies
+- Correlation events
+- Frequency analysis
+- Spatial orientation
+- Audio metadata
+- External sensor information
+- User annotations
+- AI interpretations
+
+## 19.1 Observation sessions
+
+Allow users to:
+
+- Start observation
+- Pause observation
+- Resume observation
+- Stop observation
+- Name sessions
+- Add notes
+- Select active sensor groups
+- Configure sampling
+- Save sessions
+- Compare sessions
+- Delete sessions
+
+## 19.2 Playback
+
+Implement synchronized historical playback.
+
+The user must be able to replay:
+
+- 3D device orientation
+- Motion
+- Magnetic vectors
+- Sensor charts
+- Frequency spectrum
+- Anomaly events
+- Environmental narrative
+
+Provide timeline scrubbing and playback speed controls.
+
+## 19.3 Data export
+
+Support:
+
+- CSV
+- JSON
+- WAV
+- PDF
+- ZIP observation packages
+
+PDF reports must include:
+- Device information
+- Available sensors
+- Observation period
+- Environmental summary
+- Significant events
+- Anomaly findings
+- Frequency analysis
+- Magnetic analysis
+- Sensor correlation
+- Methodology
+- Limitations
+
+---
+
+# 20. USER INTERFACE AND NAVIGATION
+
+Use Jetpack Compose and Material 3.
+
+Create a polished scientific instrument interface.
+
+Primary design direction:
+
+- Dark scientific instrument theme
+- High-contrast readings
+- Restrained accent colors
+- Clear typography
+- Dense but organized information
+- Interactive charts
+- Smooth navigation
+- Responsive layouts
+- Accessible controls
+
+Support portrait and landscape orientations.
+
+## 20.1 Main navigation
+
+Create the following sections:
+
+1. OVERVIEW
+2. SPATIAL 3D
+3. SENSOR INVENTORY
+4. MOTION LAB
+5. MAGNETIC LAB
+6. FREQUENCY LAB
+7. AUDIO LAB
+8. ENVIRONMENT
+9. ANOMALIES
+10. EVENT TIMELINE
+11. OBSERVATION SESSIONS
+12. EXTERNAL HARDWARE
+13. REPORTS
+14. SETTINGS
+
+## 20.2 Overview dashboard
+
+The initial screen must show:
+
+- Current observation status
+- Interactive 3D phone representation
+- Orientation
+- Motion status
+- Magnetic field status
+- Frequency activity
+- Environmental readings
+- Sensor health
+- Active anomalies
+- Recent significant events
+- Natural-language environmental summary
+
+The user should be able to understand the current situation at a glance.
+
+## 20.3 Individual laboratory screens
+
+Each laboratory must provide:
+
+- Live readings
+- Historical graphs
+- Technical details
+- Signal analysis
+- Calibration
+- Explanations
+- Anomaly detection
+- Export controls
+
+Avoid overcrowding.
+
+Allow individual panels to expand into detailed scientific views.
+
+---
+
+# 21. BACKGROUND OPERATION AND POWER MANAGEMENT
+
+Support Android foreground services where necessary and permitted.
+
+Provide:
+- User-controlled observation sessions
+- Persistent notification during active background monitoring
+- Start/stop controls
+- Battery usage indicators
+- Sampling-rate controls
+- Thermal throttling awareness
+- Pause/resume behavior
+- Process recovery where appropriate
+
+Respect Android background execution restrictions.
+
+Do not promise uninterrupted sensor acquisition when the operating system or hardware does not permit it.
+
+Allow the user to choose between:
+
+- Low-power monitoring
+- Balanced monitoring
+- High-resolution observation
+- Custom configuration
+
+Explain the battery and processing impact of each mode.
+
+---
+
+# 22. PRIVACY AND SECURITY
+
+The application must be privacy-first.
+
+Requirements:
+
+- Local-first storage.
+- Explicit permissions.
+- No hidden recording.
+- No covert monitoring.
+- No automatic cloud uploads.
+- No advertising SDKs.
+- No unnecessary telemetry.
+- Secure storage for sensitive settings.
+- Configurable retention.
+- Complete local data deletion.
+- Transparent export.
+- Explicit external AI consent.
+- Explicit location permission.
+- Visible microphone and camera status.
+
+The user owns their observations and data.
+
+---
+
+# 23. ARCHITECTURE AND PROJECT STRUCTURE
+
+Use a modular architecture.
+
+Recommended structure:
+
+app/
+core/
+- common/
+- model/
+- database/
+- permissions/
+- sensor/
+- sensor-discovery/
+- sensor-fusion/
+- signal-processing/
+- mathematics/
+- visualization/
+- analytics/
+- anomaly-detection/
+- correlation/
+- interpretation/
+- ai/
+- external-hardware/
+- export/
+- security/
+
+feature/
+- overview/
+- spatial/
+- inventory/
+- motion/
+- magnetic/
+- frequency/
+- audio/
+- environment/
+- anomalies/
+- timeline/
+- sessions/
+- hardware/
+- reports/
+- settings/
+
+Use:
+
+- Kotlin
+- Jetpack Compose
+- Material 3
+- Coroutines
+- Flow
+- StateFlow
+- Room
+- Hilt or another appropriate dependency injection framework
+- WorkManager where appropriate
+- Android SensorManager
+- CameraX where appropriate
+- AudioRecord
+- Location APIs
+- Filament or OpenGL ES
+- Appropriate charting libraries
+
+Separate:
+- Hardware acquisition
+- Data processing
+- Scientific interpretation
+- Persistence
+- UI presentation
+
+Use clean architecture principles without unnecessary abstraction.
+
+---
+
+# 24. PERFORMANCE REQUIREMENTS
+
+The application must be optimized for real Android hardware.
+
+Implement:
+
+- Efficient sensor listeners
+- Configurable sample batching
+- Bounded data buffers
+- Background processing
+- Asynchronous database writes
+- Efficient chart rendering
+- Incremental signal processing
+- Memory management
+- Sampling throttling
+- Thermal awareness
+
+Do not perform FFT calculations on the main thread.
+
+Do not persist every high-frequency raw sample through an individual database transaction.
+
+Use appropriate buffering and batch writes.
+
+Prevent unbounded memory growth.
+
+Provide a diagnostic performance screen.
+
+Display:
+- CPU usage where available
+- Memory usage
+- Battery impact
+- Sampling rates
+- Processing latency
+- Dropped samples
+- Queue depth
+- Active services
+
+---
+
+# 25. TESTING AND VALIDATION
+
+Build a comprehensive automated test suite.
+
+## Unit tests
+
+Test:
+- Sensor normalization
+- Coordinate transformations
+- Vector mathematics
+- Orientation calculations
+- Magnetic field magnitude
+- Filtering
+- FFT
+- Spectral calculations
+- Anomaly detection
+- Correlation algorithms
+- Baseline calculations
+- Timestamp alignment
+- Data serialization
+
+## Integration tests
+
+Test:
+- Sensor discovery
+- Permission handling
+- Sensor registration
+- Sensor lifecycle
+- Database persistence
+- Observation sessions
+- Export
+- Playback
+- Background operation
+- Hardware disconnection
+
+## UI tests
+
+Test:
+- Navigation
+- Dashboard rendering
+- Sensor inventory
+- Charts
+- Calibration
+- Recording
+- Playback
+- Settings
+- Permission workflows
+
+## Scientific validation
+
+Create reproducible test datasets with known mathematical characteristics.
+
+Test FFT against known sinusoidal inputs.
+
+Test orientation using controlled rotations.
+
+Test anomaly detection with injected deviations.
+
+Test magnetic calculations with known vectors.
+
+Synthetic data may be used in tests, but must never be presented as live hardware data.
+
+---
+
+# 26. APPLICATION CONFIGURATION
+
+Provide comprehensive user settings.
+
+Include:
+
+- Sensor sampling configuration
+- Sensor enable/disable
+- Observation profiles
+- Baseline management
+- Calibration
+- Anomaly sensitivity
+- Frequency analysis settings
+- Audio settings
+- External hardware
+- AI provider configuration
+- Privacy settings
+- Data retention
+- Export settings
+- Theme
+- Accessibility
+- Battery optimization
+
+Provide a restore-defaults option.
+
+---
+
+# 27. FUTURE EXTENSIBILITY
+
+Architect the application so future versions can add:
+
+- Multi-device sensor fusion
+- Multiple synchronized phones
+- Distributed environmental monitoring
+- External RF analysis
+- External spectrum analyzers
+- SDR integration
+- Thermal imaging
+- Air quality measurement
+- Radiation measurement
+- Advanced computer vision
+- Environmental mapping
+- Indoor positioning
+- Three-dimensional environmental reconstruction
+- Machine learning anomaly classification
+- Custom sensor plugins
+- Remote observation stations
+
+Prepare interfaces for these capabilities without falsely claiming they already work.
+
+---
+
+# 28. DEVELOPMENT EXECUTION PLAN
+
+Work through the following implementation stages.
+
+Do not attempt to build everything in one unverified pass.
+
+## Phase 1: Foundation
+
+- Create Android project.
+- Configure Gradle.
+- Configure Kotlin.
+- Configure Jetpack Compose.
+- Establish modular architecture.
+- Create navigation.
+- Create database.
+- Create sensor registry.
+
+Deliverable: A functioning application shell with hardware discovery.
+
+## Phase 2: Sensor Acquisition
+
+- Implement sensor discovery.
+- Implement sensor registration.
+- Implement sensor lifecycle.
+- Implement timestamped data acquisition.
+- Implement sensor health.
+- Implement inventory UI.
+
+Deliverable: Actual live sensor readings.
+
+## Phase 3: Spatial Intelligence
+
+- Implement coordinate system.
+- Implement sensor fusion.
+- Implement orientation calculations.
+- Implement 3D phone model.
+- Implement vector visualization.
+- Implement historical orientation.
+
+Deliverable: Real-time 3D spatial representation.
+
+## Phase 4: Signal Processing
+
+- Implement acquisition buffers.
+- Implement filters.
+- Implement FFT.
+- Implement spectrogram.
+- Implement frequency analysis.
+- Implement signal diagnostics.
+
+Deliverable: Functional frequency laboratory.
+
+## Phase 5: Magnetic Analysis
+
+- Implement magnetic calculations.
+- Implement calibration.
+- Implement baseline analysis.
+- Implement magnetic anomaly detection.
+- Implement magnetic visualization.
+
+Deliverable: Functional magnetic laboratory.
+
+## Phase 6: Environmental Intelligence
+
+- Implement environmental measurements.
+- Implement interpretation engine.
+- Implement baseline management.
+- Implement anomaly detection.
+- Implement event correlation.
+
+Deliverable: Unified environmental awareness engine.
+
+## Phase 7: Audio and Optical Analysis
+
+- Implement microphone acquisition.
+- Implement acoustic analysis.
+- Implement audio recording.
+- Implement optional camera analysis.
+- Implement privacy controls.
+
+Deliverable: Audio and optical laboratories.
+
+## Phase 8: Historical Intelligence
+
+- Implement observation sessions.
+- Implement event timeline.
+- Implement synchronized playback.
+- Implement historical comparison.
+- Implement exports.
+
+Deliverable: Complete observation management.
+
+## Phase 9: AI Analysis
+
+- Implement structured AI interface.
+- Implement offline interpretation.
+- Implement optional provider integration.
+- Implement evidence-linked explanations.
+
+Deliverable: AI-assisted investigation.
+
+## Phase 10: External Hardware
+
+- Implement plugin interfaces.
+- Implement BLE discovery.
+- Implement USB connectivity.
+- Implement external device management.
+- Implement hardware adapters.
+
+Deliverable: Extensible instrumentation platform.
+
+## Phase 11: Optimization and Validation
+
+- Performance profiling.
+- Battery testing.
+- Memory testing.
+- Sensor accuracy validation.
+- Automated tests.
+- UI refinement.
+- Security review.
+- Build verification.
+
+Deliverable: Release-ready application.
+
+---
+
+# 29. AGENT AUTONOMY AND DEVELOPMENT RULES
+
+You are expected to carry this project through implementation, not simply produce a development plan.
+
+Follow these rules:
+
+1. Inspect the existing development environment before changing anything.
+2. If an Android project already exists, inspect it before modifying it.
+3. Preserve working code.
+4. Do not unnecessarily replace functioning modules.
+5. Do not invent APIs or sensor capabilities.
+6. Verify Android API availability and version restrictions.
+7. Use current stable dependencies compatible with the project.
+8. Implement actual functionality before polishing placeholder interfaces.
+9. Never use mock readings in production.
+10. Do not leave buttons that do nothing.
+11. Do not leave navigation destinations unimplemented.
+12. Do not claim a feature is complete unless it works.
+13. Write automated tests for scientific calculations.
+14. Run builds after meaningful implementation stages.
+15. Fix compilation errors before proceeding.
+16. Maintain clear documentation.
+17. Record every incomplete feature.
+18. Document hardware-dependent limitations.
+19. Never silently remove existing functionality.
+20. Never conceal test failures.
+
+If a requested feature cannot be implemented using standard smartphone hardware, implement the appropriate external hardware interface and clearly explain the limitation.
+
+Do not substitute fictional functionality.
+
+---
+
+# 30. PROJECT DOCUMENTATION AND TRACKING
+
+Maintain these files throughout development:
+
+README.md
+OVERVIEW.md
+ARCHITECTURE.md
+TODO.md
+ROADMAP.md
+CHANGELOG.md
+BUILD_STATUS.md
+SENSOR_CAPABILITIES.md
+SCIENTIFIC_METHODS.md
+API_COMPATIBILITY.md
+TESTING.md
+KNOWN_LIMITATIONS.md
+
+TODO.md must track:
+
+- Completed tasks
+- In-progress tasks
+- Blocked tasks
+- Untested tasks
+- Remaining tasks
+
+BUILD_STATUS.md must contain:
+- Last successful build
+- Build configuration
+- Compilation status
+- Test status
+- Known errors
+
+SCIENTIFIC_METHODS.md must document:
+- Mathematical formulas
+- Coordinate conventions
+- Sensor limitations
+- Signal-processing methods
+- Anomaly algorithms
+- Interpretation methodology
+
+Update documentation as development progresses.
+
+---
+
+# 31. DEFINITION OF DONE
+
+The project is not complete merely because it compiles.
+
+A successful implementation must demonstrate:
+
+- Real-time discovery of available hardware sensors.
+- Actual sensor readings.
+- Accurate sensor metadata.
+- Interactive 3D phone orientation.
+- Sensor fusion.
+- Motion analysis.
+- Magnetic field analysis.
+- Frequency analysis.
+- Spectrogram generation.
+- Environmental measurements.
+- Anomaly detection.
+- Multi-sensor event correlation.
+- Natural-language interpretations.
+- Historical recording.
+- Session playback.
+- Export functionality.
+- Permission management.
+- Local data persistence.
+- Battery-aware operation.
+- External hardware architecture.
+- Automated tests.
+- Complete documentation.
+
+Every unavailable feature must be explicitly identified.
+
+Every implemented feature must have a verified implementation path.
+
+---
+
+# 32. FINAL PRODUCT VISION
+
+ENVIRON should feel like a portable scientific observatory.
+
+When the user opens the application, they should immediately see a three-dimensional representation of their phone, its orientation, movement, and the measurable physical conditions surrounding it.
+
+They should be able to investigate magnetic field changes, analyze frequencies, inspect acoustic signals, observe environmental changes, and understand unusual events.
+
+They should not have to be a physicist, electrical engineer, or signal-processing specialist to understand what the application discovers.
+
+The application must translate complex measurements into meaningful observations without sacrificing scientific accuracy.
+
+The final experience should combine:
+
+- A scientific instrument.
+- A spatial visualization laboratory.
+- An environmental monitoring station.
+- A signal analysis workstation.
+- An anomaly investigation system.
+- An intelligent explanatory assistant.
+
+**Build ENVIRON as a serious, extensible, scientifically grounded Android instrumentation platform.**
+
+Begin by inspecting the development environment, establishing the project architecture, and implementing Phase 1.
+
+Continue through the phases autonomously, maintaining documentation and verified build status throughout.
+
+Do not stop after generating plans, architecture diagrams, or mockups.
+
+Deliver working software.

@@ -1,0 +1,6 @@
+{
+  "name": "Environ",
+  "description": "Environmental intelligence, sensor fusion, 3D spatial awareness, DSP frequency analysis, and anomaly detection observatory.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
