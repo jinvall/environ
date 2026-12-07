@@ -229,4 +229,114 @@ class ScientificEnginesTest {
         assertEquals(0f, adQuiet, 1e-4f)
         assertTrue(adNoisy > adQuiet)
     }
+
+    @Test
+    fun `vibration classifier separates quiet baseline, mechanical vibration, and acoustic coupling`() {
+        val fs = 100f
+        val n = 64
+        val quiet = FloatArray(n) { 0.002f * sin(2.0 * PI * 3.0 * it / fs).toFloat() }
+        val quietRep = com.example.core.analytics.VibrationClassifier.analyze(
+            timestampMs = 1000L,
+            linearAccelSamples = quiet,
+            accelMagSamples = quiet,
+            gyroMagSamples = FloatArray(n) { 0.001f },
+            jerkSamples = FloatArray(n) { 0.01f },
+            micDbFsSamples = FloatArray(n) { -68f },
+            accelSampleRateHz = fs,
+            vibrationVelocityMmS = 0.03f,
+            audio = com.example.core.model.AudioMetrics(isCapturing = true, relativeDbFs = -68f)
+        )
+        assertEquals(com.example.core.model.VibrationStateLevel.QUIET, quietRep.stateLevel)
+        assertEquals(com.example.core.model.VibrationOriginClass.NONE, quietRep.originClass)
+
+        // Mechanical excitation: strong accel + gyro rocking + quiet microphone
+        val mechAcc = FloatArray(n) { i -> 0.45f * sin(2.0 * PI * 14.0 * i / fs).toFloat() }
+        val mechGyro = FloatArray(n) { i -> 0.14f * sin(2.0 * PI * 14.0 * i / fs).toFloat() }
+        val mechRep = com.example.core.analytics.VibrationClassifier.analyze(
+            timestampMs = 2000L,
+            linearAccelSamples = mechAcc,
+            accelMagSamples = mechAcc,
+            gyroMagSamples = mechGyro,
+            jerkSamples = FloatArray(n) { 2.1f },
+            micDbFsSamples = FloatArray(n) { -62f },
+            accelSampleRateHz = fs,
+            vibrationVelocityMmS = 1.6f,
+            audio = com.example.core.model.AudioMetrics(isCapturing = true, relativeDbFs = -62f)
+        )
+        assertEquals(com.example.core.model.VibrationStateLevel.VIBRATION, mechRep.stateLevel)
+        assertEquals(com.example.core.model.VibrationOriginClass.MECHANICAL, mechRep.originClass)
+
+        // Acoustically-derived microvibration: subtle accel modulation coupled with loud low-frequency acoustic wave and zero gyro rotation
+        val envelope = FloatArray(n) { i -> (0.5 + 0.5 * sin(2.0 * PI * 2.0 * i / fs)).toFloat() }
+        val acousAcc = FloatArray(n) { i -> 0.055f * envelope[i] * sin(2.0 * PI * 24.0 * i / fs).toFloat() }
+        val micWave = FloatArray(n) { i -> -36f + 14f * envelope[i] }
+        val acousRep = com.example.core.analytics.VibrationClassifier.analyze(
+            timestampMs = 3000L,
+            linearAccelSamples = acousAcc,
+            accelMagSamples = acousAcc,
+            gyroMagSamples = FloatArray(n) { 0.002f },
+            jerkSamples = FloatArray(n) { 0.08f },
+            micDbFsSamples = micWave,
+            accelSampleRateHz = fs,
+            vibrationVelocityMmS = 0.25f,
+            audio = com.example.core.model.AudioMetrics(
+                isCapturing = true,
+                relativeDbFs = -22f,
+                dominantFrequencyHz = 95f,
+                octaveBands = listOf(com.example.core.model.OctaveBandLevel(125f, "125", -18f))
+            )
+        )
+        assertEquals(com.example.core.model.VibrationStateLevel.MICROVIBRATION, acousRep.stateLevel)
+        assertEquals(com.example.core.model.VibrationOriginClass.ACOUSTICALLY_DERIVED, acousRep.originClass)
+    }
+
+    @Test
+    fun `grid source localizer pinpoints injected acoustic hotspot on 4x4 grid`() {
+        val survey = com.example.core.model.GridSurveyConfig(
+            id = 1L,
+            name = "Lab Grid",
+            rows = 4,
+            cols = 4,
+            cellSpacingMeters = 0.5f,
+            activeMetric = com.example.core.model.GridPlotMetric.VIBRATION_VELOCITY
+        )
+        // True hotspot placed at (row = 2, col = 3) -> (x = 1.5 m, y = 1.0 m)
+        val cells = mutableListOf<com.example.core.model.GridCellReading>()
+        for (r in 0 until 4) {
+            for (c in 0 until 4) {
+                val distSq = (r - 2) * (r - 2) + (c - 3) * (c - 3)
+                val vib = 0.08f + 1.4f / (1f + distSq * 1.8f)
+                cells.add(
+                    com.example.core.model.GridCellReading(
+                        surveyId = 1L,
+                        row = r,
+                        col = c,
+                        capturedAtMs = 1000L,
+                        sampleCount = 10,
+                        vibrationMmS = vib,
+                        microVibrationAcMs2 = vib * 0.06f,
+                        vibrationDomHz = 120f,
+                        vibrationState = if (distSq <= 1) com.example.core.model.VibrationStateLevel.MICROVIBRATION else com.example.core.model.VibrationStateLevel.QUIET,
+                        originClass = if (distSq <= 1) com.example.core.model.VibrationOriginClass.ACOUSTICALLY_DERIVED else com.example.core.model.VibrationOriginClass.NONE,
+                        mechanicalScore = 0.15f,
+                        acousticScore = if (distSq <= 1) 0.85f else 0.1f,
+                        acousticDbFs = if (distSq <= 1) -24f else -65f,
+                        acousticDomHz = 120f,
+                        magTotalUt = 48f,
+                        magDeltaUt = 0.2f,
+                        lux = 250f,
+                        pressureHpa = 1013f,
+                        compositeAnomalyScore = vib * 3f
+                    )
+                )
+            }
+        }
+        val est = com.example.core.analytics.GridSourceLocalizer.analyzeGrid(survey, cells, com.example.core.model.GridPlotMetric.VIBRATION_VELOCITY)
+        assertEquals(2, est.peakRow)
+        assertEquals(3, est.peakCol)
+        assertTrue((est.estimatedXMeters ?: 0f) > 1.15f)
+        assertTrue((est.estimatedYMeters ?: 0f) > 0.70f)
+        assertTrue(est.gradientVectors.isNotEmpty())
+        assertTrue(est.inferredSourceType.contains("Acoustically-Derived"))
+    }
 }

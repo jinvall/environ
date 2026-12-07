@@ -517,3 +517,128 @@ data class AiAnalysisMessage(
     val isStreaming: Boolean = false,
     val isError: Boolean = false
 )
+
+enum class VibrationStateLevel(val label: String) {
+    QUIET("Quiet / Baseline"),
+    MICROVIBRATION("Microvibration"),
+    VIBRATION("Macro Vibration")
+}
+
+enum class VibrationOriginClass(val label: String) {
+    NONE("No Excitation"),
+    MECHANICAL("Mechanically Derived"),
+    ACOUSTICALLY_DERIVED("Acoustically Derived"),
+    MIXED_COUPLED("Mixed Coupled"),
+    UNVERIFIED_MIC_OFF("Motion Only (Mic Off)")
+}
+
+data class VibrationAnalysisReport(
+    val timestampMs: Long = 0L,
+    val stateLevel: VibrationStateLevel = VibrationStateLevel.QUIET,
+    val originClass: VibrationOriginClass = VibrationOriginClass.NONE,
+    val linearAcRmsMs2: Float = 0f,
+    val peakAcAccelMs2: Float = 0f,
+    val vibrationVelocityMmS: Float = 0f,
+    val gyroAcRmsRadS: Float = 0f,
+    val jerkRmsMs3: Float = 0f,
+    val dominantVibHz: Float = 0f,
+    val vibSpectralSnrDb: Float = 0f,
+    val micCapturing: Boolean = false,
+    val acousticDbFs: Float = -96f,
+    val lowBandAcousticDb: Float = -90f,
+    val acousticDominantHz: Float = 0f,
+    val accelMicCorrelation: Float = 0f,
+    val accelMicCoherencePeak: Float = 0f,
+    val mechanicalScore: Float = 0f,
+    val acousticScore: Float = 0f,
+    val confidence: Float = 0f,
+    val summary: String = "Nominal stationary noise floor.",
+    val evidencePoints: List<String> = emptyList(),
+    val physicalLimitation: String = "MEMS accelerometers typically sample at 50–200 Hz (Nyquist 25–100 Hz); acoustic coupling checks require active microphone capture."
+)
+
+enum class GridPlotMetric(val label: String, val unit: String) {
+    COMPOSITE_ANOMALY("Anomaly Index", "idx"),
+    VIBRATION_VELOCITY("Vib Velocity", "mm/s"),
+    MICROVIBRATION_RMS("Microvib AC", "m/s²"),
+    ACOUSTIC_DBFS("Acoustic", "dBFS"),
+    MAGNETIC_DELTA("Mag |ΔB|", "µT"),
+    ILLUMINANCE_LUX("Light", "lx")
+}
+
+data class GridSurveyConfig(
+    val id: Long = 0L,
+    val name: String,
+    val rows: Int,
+    val cols: Int,
+    val cellSpacingMeters: Float,
+    val activeMetric: GridPlotMetric = GridPlotMetric.COMPOSITE_ANOMALY,
+    val createdAtMs: Long = 0L,
+    val updatedAtMs: Long = 0L,
+    val notes: String = ""
+)
+
+data class GridCellReading(
+    val id: Long = 0L,
+    val surveyId: Long,
+    val row: Int,
+    val col: Int,
+    val capturedAtMs: Long,
+    val sampleCount: Int,
+    val vibrationMmS: Float,
+    val microVibrationAcMs2: Float,
+    val vibrationDomHz: Float,
+    val vibrationState: VibrationStateLevel,
+    val originClass: VibrationOriginClass,
+    val mechanicalScore: Float,
+    val acousticScore: Float,
+    val acousticDbFs: Float?,
+    val acousticDomHz: Float,
+    val magTotalUt: Float,
+    val magDeltaUt: Float,
+    val lux: Float?,
+    val pressureHpa: Float?,
+    val compositeAnomalyScore: Float,
+    val note: String = ""
+) {
+    fun metricValue(metric: GridPlotMetric): Float? = when (metric) {
+        GridPlotMetric.COMPOSITE_ANOMALY -> compositeAnomalyScore
+        GridPlotMetric.VIBRATION_VELOCITY -> vibrationMmS
+        GridPlotMetric.MICROVIBRATION_RMS -> microVibrationAcMs2
+        GridPlotMetric.ACOUSTIC_DBFS -> acousticDbFs
+        GridPlotMetric.MAGNETIC_DELTA -> kotlin.math.abs(magDeltaUt)
+        GridPlotMetric.ILLUMINANCE_LUX -> lux
+    }
+}
+
+data class GridGradientVector(
+    val row: Int,
+    val col: Int,
+    val dx: Float,
+    val dy: Float,
+    val magnitude: Float
+)
+
+data class GridSourceEstimate(
+    val surveyId: Long,
+    val metric: GridPlotMetric,
+    val sampledCellCount: Int,
+    val totalCellCount: Int,
+    val baselineValue: Float,
+    val peakValue: Float,
+    val peakRow: Int?,
+    val peakCol: Int?,
+    val estimatedRow: Float?,
+    val estimatedCol: Float?,
+    val estimatedXMeters: Float?,
+    val estimatedYMeters: Float?,
+    val localizationFocusScore: Float,
+    val inferredSourceType: String,
+    val dominantOriginClass: VibrationOriginClass,
+    val confidence: Float,
+    val gradientVectors: List<GridGradientVector>,
+    val rankedSuspectCells: List<GridCellReading>,
+    val explanation: String,
+    val methodologyNote: String
+)
+

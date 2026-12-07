@@ -313,11 +313,27 @@ fun SensorInventoryScreen(vm: EnvironViewModel) {
 
 @Composable
 fun MotionLabScreen(vm: EnvironViewModel) {
+    val context = LocalContext.current
     val orientation by vm.orientation.collectAsStateWithLifecycle()
     val metrology by vm.metrology.collectAsStateWithLifecycle()
     val stepCount by vm.stepCount.collectAsStateWithLifecycle()
     val lastSigMotion by vm.lastSignificantMotionMs.collectAsStateWithLifecycle()
     val freqState by vm.frequencyState.collectAsStateWithLifecycle()
+    val vibReport by vm.vibrationReport.collectAsStateWithLifecycle()
+    val audio by vm.audio.collectAsStateWithLifecycle()
+
+    var hasMicPerm by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+    val micPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasMicPerm = granted
+        vm.sensorManager.discoverSensors()
+        if (granted) vm.startAudioCapture()
+    }
 
     val accX = vm.sensorManager.getChannelSamples(SignalChannel.ACCEL_X, 96).toList()
     val accY = vm.sensorManager.getChannelSamples(SignalChannel.ACCEL_Y, 96).toList()
@@ -337,6 +353,17 @@ fun MotionLabScreen(vm: EnvironViewModel) {
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        item {
+            VibrationDiscriminationCard(
+                report = vibReport,
+                micCapturing = audio.isCapturing,
+                hasMicPermission = hasMicPerm,
+                onEnableMic = {
+                    if (hasMicPerm) vm.startAudioCapture()
+                    else micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                }
+            )
+        }
         item {
             InstrumentCard(
                 title = "3-Axis Accelerometer Waveform",

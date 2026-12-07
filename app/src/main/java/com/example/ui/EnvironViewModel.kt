@@ -7,6 +7,8 @@ import com.example.core.ai.AiResponseChunk
 import com.example.core.ai.ScientificAiService
 import com.example.core.ai.ScientificContextSnapshot
 import com.example.core.analytics.AnalyticsEngine
+import com.example.core.analytics.GridSourceLocalizer
+import com.example.core.analytics.VibrationClassifier
 import com.example.core.anomaly.AnomalyDetector
 import com.example.core.correlation.CorrelationEngine
 import com.example.core.database.AudioClipEntity
@@ -32,6 +34,10 @@ import com.example.core.model.CorrelationRecord
 import com.example.core.model.EnvironmentMetrics
 import com.example.core.model.EnvironmentalProfile
 import com.example.core.model.EvidenceCategory
+import com.example.core.model.GridCellReading
+import com.example.core.model.GridPlotMetric
+import com.example.core.model.GridSourceEstimate
+import com.example.core.model.GridSurveyConfig
 import com.example.core.model.MagneticMetrics
 import com.example.core.model.NarrativeItem
 import com.example.core.model.ObservationSessionSummary
@@ -46,6 +52,9 @@ import com.example.core.model.SensorCategory
 import com.example.core.model.SensorDescriptor
 import com.example.core.model.TelemetryMetrics
 import com.example.core.model.TimelineEvent
+import com.example.core.model.VibrationAnalysisReport
+import com.example.core.model.VibrationOriginClass
+import com.example.core.model.VibrationStateLevel
 import com.example.core.sensor.AudioCaptureEngine
 import com.example.core.sensor.DeviceCapabilityReport
 import com.example.core.sensor.DeviceTelemetryMonitor
@@ -57,6 +66,7 @@ import com.example.core.settings.AppSettings
 import com.example.core.settings.SettingsRepository
 import com.example.service.EnvironObservationService
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -64,6 +74,9 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -79,6 +92,7 @@ enum class EnvironSection(val route: String, val title: String) {
     SPATIAL("spatial", "Spatial 3D"),
     ANALYTICS("analytics", "Analytics Suite"),
     INVENTORY("inventory", "Sensor Inventory"),
+    GRID_SURVEY("grid_survey", "Grid Survey"),
     MOTION("motion", "Motion Lab"),
     MAGNETIC("magnetic", "Magnetic Lab"),
     FREQUENCY("frequency", "Frequency Lab"),
@@ -211,12 +225,46 @@ class EnvironViewModel(application: Application) : AndroidViewModel(application)
     private val _disabledSensorIds = MutableStateFlow<Set<String>>(emptySet())
     val disabledSensorIds: StateFlow<Set<String>> = _disabledSensorIds.asStateFlow()
 
+    private val _vibrationReport = MutableStateFlow(VibrationAnalysisReport())
+    val vibrationReport: StateFlow<VibrationAnalysisReport> = _vibrationReport.asStateFlow()
+
+    val gridSurveys: StateFlow<List<GridSurveyConfig>> = repository.gridSurveys
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _selectedGridSurveyId = MutableStateFlow<Long?>(null)
+    val selectedGridSurveyId: StateFlow<Long?> = _selectedGridSurveyId.asStateFlow()
+
+    val selectedGridSurvey: StateFlow<GridSurveyConfig?> = combine(gridSurveys, _selectedGridSurveyId) { list, id ->
+        list.firstOrNull { it.id == id } ?: list.firstOrNull()
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val selectedGridCells: StateFlow<List<GridCellReading>> = selectedGridSurvey
+        .flatMapLatest { survey ->
+            if (survey == null) flowOf(emptyList()) else repository.observeGridCells(survey.id)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val gridSourceEstimate: StateFlow<GridSourceEstimate?> = combine(selectedGridSurvey, selectedGridCells) { survey, cells ->
+        survey?.let { GridSourceLocalizer.analyzeGrid(it, cells, it.activeMetric) }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    private val _selectedGridCellCoord = MutableStateFlow(0 to 0)
+    val selectedGridCellCoord: StateFlow<Pair<Int, Int>> = _selectedGridCellCoord.asStateFlow()
+
+    private val _isCapturingGridCell = MutableStateFlow(false)
+    val isCapturingGridCell: StateFlow<Boolean> = _isCapturingGridCell.asStateFlow()
+
+    private val _gridCaptureProgress = MutableStateFlow(0f)
+    val gridCaptureProgress: StateFlow<Float> = _gridCaptureProgress.asStateFlow()
+
     private val sampleBatchBuffer = mutableListOf<SamplePointEntity>()
     private val freqSpectrogramFrames = ArrayDeque<FloatArray>(36)
     private var lastNarrativeTimeMs = 0L
     private var lastNarrativeHeadline = ""
     private var playbackJob: Job? = null
     private var weatherJob: Job? = null
+    private var gridCaptureJob: Job? = null
 
     init {
         locationManager.onGeomagneticReferenceUpdated = { dec, fieldUt, inc ->
@@ -227,6 +275,10 @@ class EnvironViewModel(application: Application) : AndroidViewModel(application)
         }
         viewModelScope.launch {
             repository.ensureBuiltInProfiles()
+            val defaultGridId = repository.ensureDefaultGridSurvey()
+            if (_selectedGridSurveyId.value == null) {
+                _selectedGridSurveyId.value = defaultGridId
+            }
             val curSettings = settings.value
             anomalyDetector.zScoreThreshold = curSettings.anomalyZThreshold
             val loaded = repository.getBaselines(curSettings.activeProfileName)
@@ -309,6 +361,27 @@ class EnvironViewModel(application: Application) : AndroidViewModel(application)
                         filteredSeries = filtered,
                         spectrum = spec,
                         spectrogram = freqSpectrogramFrames.toList()
+                    )
+
+                    // 1b. Vibration / Microvibration & Mechanical vs Acoustic discrimination
+                    val linSamples = sensorManager.getChannelSamples(SignalChannel.LINEAR_ACCEL_MAG, 128)
+                    val accMagSamples = sensorManager.getChannelSamples(SignalChannel.ACCEL_MAG, 128)
+                    val gyroSamples = sensorManager.getChannelSamples(SignalChannel.GYRO_MAG, 128)
+                    val jerkSamples = sensorManager.getChannelSamples(SignalChannel.JERK_MAG, 128)
+                    val micSamples = sensorManager.getChannelSamples(SignalChannel.MICROPHONE_DBFS, 128)
+                    val accelRateHz = sensorManager.getChannelRateHz(
+                        if (linSamples.size >= 12) SignalChannel.LINEAR_ACCEL_MAG else SignalChannel.ACCEL_MAG
+                    )
+                    _vibrationReport.value = VibrationClassifier.analyze(
+                        timestampMs = now,
+                        linearAccelSamples = linSamples,
+                        accelMagSamples = accMagSamples,
+                        gyroMagSamples = gyroSamples,
+                        jerkSamples = jerkSamples,
+                        micDbFsSamples = micSamples,
+                        accelSampleRateHz = accelRateHz,
+                        vibrationVelocityMmS = metrology.value.vibrationVelocityMmS,
+                        audio = audio.value
                     )
 
                     // 2. Anomaly Detection & Complete Analytics Suite update (every ~800ms)
@@ -1110,7 +1183,194 @@ class EnvironViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch(Dispatchers.IO) {
             repository.wipeAllLocalData()
             anomalyDetector.resetAll()
+            val defaultGridId = repository.ensureDefaultGridSurvey()
+            _selectedGridSurveyId.value = defaultGridId
             _statusBanner.value = "All local observations and logs deleted."
+        }
+    }
+
+    // --- Configurable Spatial Grid Survey Controls ---
+    fun selectGridSurvey(surveyId: Long) {
+        _selectedGridSurveyId.value = surveyId
+        _selectedGridCellCoord.value = 0 to 0
+    }
+
+    fun selectGridCell(row: Int, col: Int) {
+        val survey = selectedGridSurvey.value ?: return
+        _selectedGridCellCoord.value = row.coerceIn(0, survey.rows - 1) to col.coerceIn(0, survey.cols - 1)
+    }
+
+    fun createGridSurvey(name: String, rows: Int, cols: Int, spacingMeters: Float) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val id = repository.createGridSurvey(
+                name = name,
+                rows = rows,
+                cols = cols,
+                cellSpacingMeters = spacingMeters
+            )
+            _selectedGridSurveyId.value = id
+            _selectedGridCellCoord.value = 0 to 0
+            _statusBanner.value = "Created ${rows}×${cols} survey grid (${"%.2f".format(spacingMeters)}m spacing)"
+        }
+    }
+
+    fun deleteGridSurvey(surveyId: Long) {
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.deleteGridSurvey(surveyId)
+            val nextId = if (repository.gridSurveys.let { false }) null else null
+            _selectedGridSurveyId.value = nextId
+            val ensured = repository.ensureDefaultGridSurvey()
+            if (_selectedGridSurveyId.value == null) {
+                _selectedGridSurveyId.value = ensured
+            }
+            _statusBanner.value = "Deleted grid survey."
+        }
+    }
+
+    fun setGridPlotMetric(metric: GridPlotMetric) {
+        val survey = selectedGridSurvey.value ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.updateGridActiveMetric(survey.id, metric)
+        }
+    }
+
+    fun captureGridCell(row: Int, col: Int, dwellMs: Long = 1500L, note: String = "") {
+        val survey = selectedGridSurvey.value ?: return
+        if (row !in 0 until survey.rows || col !in 0 until survey.cols) return
+        gridCaptureJob?.cancel()
+        gridCaptureJob = viewModelScope.launch(Dispatchers.Default) {
+            _isCapturingGridCell.value = true
+            _gridCaptureProgress.value = 0f
+            val steps = if (dwellMs <= 0L) 1 else (dwellMs / 150L).toInt().coerceIn(2, 20)
+
+            var vibSum = 0f
+            var microAcSum = 0f
+            var vibHzSum = 0f
+            var vibHzCount = 0
+            var mechSum = 0f
+            var acousSum = 0f
+            var dbfsSum = 0f
+            var dbfsCount = 0
+            var acousHzSum = 0f
+            var acousHzCount = 0
+            var magTotSum = 0f
+            var magDeltaSum = 0f
+            var luxSum = 0f
+            var luxCount = 0
+            var pressSum = 0f
+            var pressCount = 0
+            val stateVotes = mutableListOf<VibrationStateLevel>()
+            val originVotes = mutableListOf<VibrationOriginClass>()
+
+            for (s in 0 until steps) {
+                if (s > 0) delay(150L)
+                val vr = vibrationReport.value
+                val met = metrology.value
+                val aud = audio.value
+                val mag = magnetic.value
+                val env = environment.value
+
+                vibSum += met.vibrationVelocityMmS
+                microAcSum += vr.linearAcRmsMs2
+                if (vr.dominantVibHz > 0.5f) {
+                    vibHzSum += vr.dominantVibHz
+                    vibHzCount++
+                }
+                mechSum += vr.mechanicalScore
+                acousSum += vr.acousticScore
+                stateVotes.add(vr.stateLevel)
+                originVotes.add(vr.originClass)
+
+                if (aud.isCapturing) {
+                    dbfsSum += aud.relativeDbFs
+                    dbfsCount++
+                    if (aud.dominantFrequencyHz > 5f) {
+                        acousHzSum += aud.dominantFrequencyHz
+                        acousHzCount++
+                    }
+                }
+                magTotSum += mag.totalMagnitudeUt
+                magDeltaSum += mag.orientationIndependentDeltaUt
+                env.illuminanceLux?.let { luxSum += it; luxCount++ }
+                env.pressureHpa?.let { pressSum += it; pressCount++ }
+
+                _gridCaptureProgress.value = (s + 1).toFloat() / steps
+            }
+
+            val avgVib = vibSum / steps
+            val avgMicro = microAcSum / steps
+            val avgVibHz = if (vibHzCount > 0) vibHzSum / vibHzCount else 0f
+            val avgMech = mechSum / steps
+            val avgAcous = acousSum / steps
+            val avgDbFs = if (dbfsCount > 0) dbfsSum / dbfsCount else null
+            val avgAcousHz = if (acousHzCount > 0) acousHzSum / acousHzCount else 0f
+            val avgMagTot = magTotSum / steps
+            val avgMagDelta = magDeltaSum / steps
+            val avgLux = if (luxCount > 0) luxSum / luxCount else null
+            val avgPress = if (pressCount > 0) pressSum / pressCount else null
+
+            val domState = stateVotes.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
+                ?: VibrationStateLevel.QUIET
+            val domOrigin = originVotes.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
+                ?: VibrationOriginClass.NONE
+
+            // Normalized composite anomaly index combining mechanical, acoustic & magnetic perturbations
+            val vibComp = (avgVib / 0.35f) + (avgMicro / 0.03f)
+            val acousComp = if (avgDbFs != null) ((avgDbFs + 60f) / 14f).coerceAtLeast(0f) else 0f
+            val magComp = abs(avgMagDelta) / 4f
+            val composite = (vibComp + acousComp + magComp).coerceAtLeast(0f)
+
+            val reading = GridCellReading(
+                surveyId = survey.id,
+                row = row,
+                col = col,
+                capturedAtMs = System.currentTimeMillis(),
+                sampleCount = steps,
+                vibrationMmS = avgVib,
+                microVibrationAcMs2 = avgMicro,
+                vibrationDomHz = avgVibHz,
+                vibrationState = domState,
+                originClass = domOrigin,
+                mechanicalScore = avgMech,
+                acousticScore = avgAcous,
+                acousticDbFs = avgDbFs,
+                acousticDomHz = avgAcousHz,
+                magTotalUt = avgMagTot,
+                magDeltaUt = avgMagDelta,
+                lux = avgLux,
+                pressureHpa = avgPress,
+                compositeAnomalyScore = composite,
+                note = note.trim()
+            )
+            withContext(Dispatchers.IO) {
+                repository.upsertGridCellReading(reading)
+            }
+            _isCapturingGridCell.value = false
+            _gridCaptureProgress.value = 0f
+            _statusBanner.value = "Recorded R${row + 1},C${col + 1}: ${domState.label} (${domOrigin.label})"
+        }
+    }
+
+    fun clearGridCell(row: Int, col: Int) {
+        val survey = selectedGridSurvey.value ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.deleteGridCell(survey.id, row, col)
+        }
+    }
+
+    fun exportCurrentGridCsv() {
+        val survey = selectedGridSurvey.value ?: return
+        val cells = selectedGridCells.value
+        val est = gridSourceEstimate.value ?: GridSourceLocalizer.analyzeGrid(survey, cells, survey.activeMetric)
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                exporter.exportGridSurveyCsv(survey, cells, est)
+            }.onSuccess { res ->
+                _lastExportResult.value = res
+                _statusBanner.value = "Exported Grid CSV: ${res.file.name} (${res.byteCount} B)"
+            }.onFailure { err ->
+                _statusBanner.value = "Grid export failed: ${err.localizedMessage}"
+            }
         }
     }
 
@@ -1128,6 +1388,7 @@ class EnvironViewModel(application: Application) : AndroidViewModel(application)
     fun getCapabilityReport(): DeviceCapabilityReport = sensorManager.getCapabilitySummary()
 
     override fun onCleared() {
+        gridCaptureJob?.cancel()
         sensorManager.stopAcquisition()
         telemetryMonitor.stop()
         locationManager.stop()

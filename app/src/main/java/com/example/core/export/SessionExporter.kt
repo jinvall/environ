@@ -253,6 +253,28 @@ class SessionExporter(
         return ExportResult(file, "CSV", file.length())
     }
 
+    fun exportGridSurveyCsv(
+        survey: com.example.core.model.GridSurveyConfig,
+        cells: List<com.example.core.model.GridCellReading>,
+        estimate: com.example.core.model.GridSourceEstimate
+    ): ExportResult {
+        val file = File(exportDir(), "environ_grid_survey_${survey.id}.csv")
+        file.bufferedWriter().use { w ->
+            w.appendLine("# Grid Survey: ${survey.name} (${survey.rows}x${survey.cols}, spacing ${survey.cellSpacingMeters} m)")
+            w.appendLine("# Active Layer: ${estimate.metric.label} (${estimate.metric.unit})")
+            w.appendLine("# Estimated Anomaly Source: x=${estimate.estimatedXMeters?.let { "%.2f".format(it) } ?: "N/A"} m, y=${estimate.estimatedYMeters?.let { "%.2f".format(it) } ?: "N/A"} m | Type=${estimate.inferredSourceType} | Conf=${(estimate.confidence * 100).toInt()}%")
+            w.appendLine("row,col,x_m,y_m,vib_mms,microvib_ac_ms2,vib_dom_hz,vib_state,origin_class,mech_score,acoustic_score,acoustic_dbfs,acoustic_dom_hz,mag_total_ut,mag_delta_ut,lux,pressure_hpa,composite_anomaly,samples,captured_ms")
+            cells.forEach { c ->
+                val xM = c.col * survey.cellSpacingMeters
+                val yM = c.row * survey.cellSpacingMeters
+                w.appendLine(
+                    "${c.row + 1},${c.col + 1},${"%.2f".format(xM)},${"%.2f".format(yM)},${c.vibrationMmS},${c.microVibrationAcMs2},${c.vibrationDomHz},${c.vibrationState.name},${c.originClass.name},${c.mechanicalScore},${c.acousticScore},${c.acousticDbFs ?: ""},${c.acousticDomHz},${c.magTotalUt},${c.magDeltaUt},${c.lux ?: ""},${c.pressureHpa ?: ""},${c.compositeAnomalyScore},${c.sampleCount},${c.capturedAtMs}"
+                )
+            }
+        }
+        return ExportResult(file, "CSV", file.length())
+    }
+
     fun shareFile(file: File, mimeType: String) {
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
         val intent = Intent(Intent.ACTION_SEND).apply {

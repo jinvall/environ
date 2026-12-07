@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
@@ -154,6 +155,47 @@ data class AudioClipEntity(
     val sampleRateHz: Int,
     val createdAtMs: Long,
     val sessionId: Long?
+)
+
+@Entity(tableName = "grid_surveys")
+data class GridSurveyEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val name: String,
+    val rows: Int,
+    val cols: Int,
+    val cellSpacingMeters: Float,
+    val activeMetricName: String,
+    val createdAtMs: Long,
+    val updatedAtMs: Long,
+    val notes: String
+)
+
+@Entity(
+    tableName = "grid_cell_readings",
+    indices = [Index(value = ["surveyId", "row", "col"], unique = true)]
+)
+data class GridCellReadingEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val surveyId: Long,
+    val row: Int,
+    val col: Int,
+    val capturedAtMs: Long,
+    val sampleCount: Int,
+    val vibrationMmS: Float,
+    val microVibrationAcMs2: Float,
+    val vibrationDomHz: Float,
+    val vibrationStateName: String,
+    val originClassName: String,
+    val mechanicalScore: Float,
+    val acousticScore: Float,
+    val acousticDbFs: Float?,
+    val acousticDomHz: Float,
+    val magTotalUt: Float,
+    val magDeltaUt: Float,
+    val lux: Float?,
+    val pressureHpa: Float?,
+    val compositeAnomalyScore: Float,
+    val note: String
 )
 
 @Dao
@@ -321,6 +363,51 @@ interface AudioClipDao {
     suspend fun deleteAll()
 }
 
+@Dao
+interface GridSurveyDao {
+    @Query("SELECT * FROM grid_surveys ORDER BY updatedAtMs DESC")
+    fun observeAll(): Flow<List<GridSurveyEntity>>
+
+    @Query("SELECT * FROM grid_surveys WHERE id = :id")
+    suspend fun getById(id: Long): GridSurveyEntity?
+
+    @Query("SELECT COUNT(*) FROM grid_surveys")
+    suspend fun count(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(survey: GridSurveyEntity): Long
+
+    @Update
+    suspend fun update(survey: GridSurveyEntity)
+
+    @Query("DELETE FROM grid_surveys WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM grid_surveys")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface GridCellReadingDao {
+    @Query("SELECT * FROM grid_cell_readings WHERE surveyId = :surveyId ORDER BY row ASC, col ASC")
+    fun observeForSurvey(surveyId: Long): Flow<List<GridCellReadingEntity>>
+
+    @Query("SELECT * FROM grid_cell_readings WHERE surveyId = :surveyId ORDER BY row ASC, col ASC")
+    suspend fun getForSurvey(surveyId: Long): List<GridCellReadingEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(cell: GridCellReadingEntity): Long
+
+    @Query("DELETE FROM grid_cell_readings WHERE surveyId = :surveyId AND row = :row AND col = :col")
+    suspend fun deleteCell(surveyId: Long, row: Int, col: Int)
+
+    @Query("DELETE FROM grid_cell_readings WHERE surveyId = :surveyId")
+    suspend fun deleteForSurvey(surveyId: Long)
+
+    @Query("DELETE FROM grid_cell_readings")
+    suspend fun deleteAll()
+}
+
 @Database(
     entities = [
         ProfileEntity::class,
@@ -332,9 +419,11 @@ interface AudioClipDao {
         TimelineEntity::class,
         NarrativeEntity::class,
         AnnotationEntity::class,
-        AudioClipEntity::class
+        AudioClipEntity::class,
+        GridSurveyEntity::class,
+        GridCellReadingEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class EnvironDatabase : RoomDatabase() {
@@ -348,6 +437,8 @@ abstract class EnvironDatabase : RoomDatabase() {
     abstract fun narrativeDao(): NarrativeDao
     abstract fun annotationDao(): AnnotationDao
     abstract fun audioClipDao(): AudioClipDao
+    abstract fun gridSurveyDao(): GridSurveyDao
+    abstract fun gridCellReadingDao(): GridCellReadingDao
 
     companion object {
         @Volatile

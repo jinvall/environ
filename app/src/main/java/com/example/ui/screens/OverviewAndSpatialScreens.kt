@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -101,6 +102,8 @@ fun OverviewScreen(
     val audio by vm.audio.collectAsStateWithLifecycle()
     val metrology by vm.metrology.collectAsStateWithLifecycle()
     val analytics by vm.analyticsSnapshot.collectAsStateWithLifecycle()
+    val vibReport by vm.vibrationReport.collectAsStateWithLifecycle()
+    val gridEst by vm.gridSourceEstimate.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
 
     var narrativeExpanded by remember { mutableStateOf(false) }
@@ -524,6 +527,45 @@ fun OverviewScreen(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+            }
+        }
+
+        // 4c. Vibration Origin & Spatial Grid Survey Quick Summary
+        item {
+            InstrumentCard(
+                title = "Vibration Origin & Spatial Grid Survey",
+                evidence = EvidenceCategory.INFERRED,
+                accentColor = MagneticAmber,
+                trailing = {
+                    AssistChip(
+                        onClick = { onNavigate(EnvironSection.GRID_SURVEY) },
+                        leadingIcon = { Icon(Icons.Default.GridOn, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        label = { Text("Grid Map", maxLines = 1, softWrap = false) },
+                        modifier = Modifier.testTag("open_grid_survey_chip")
+                    )
+                }
+            ) {
+                FixedMetricRow(
+                    label = "Vibration / Origin",
+                    value = "${vibReport.stateLevel.label} • ${vibReport.originClass.label}",
+                    valueColor = TelemetryCyan
+                )
+                FixedMetricRow(
+                    label = "AC Microvib RMS / Vel",
+                    value = "${"%.4f".format(vibReport.linearAcRmsMs2)} m/s² | ${"%.2f".format(vibReport.vibrationVelocityMmS)} mm/s",
+                    valueColor = TextSecondary
+                )
+                FixedMetricRow(
+                    label = "Grid Source Localization",
+                    value = gridEst?.let { e ->
+                        if (e.estimatedXMeters != null && e.estimatedYMeters != null && e.sampledCellCount >= 2) {
+                            "(${"%.2f".format(e.estimatedXMeters)}, ${"%.2f".format(e.estimatedYMeters)}m) ${e.inferredSourceType}"
+                        } else {
+                            "${e.sampledCellCount}/${e.totalCellCount} cells recorded"
+                        }
+                    } ?: "Ready",
+                    valueColor = NominalGreen
+                )
             }
         }
 

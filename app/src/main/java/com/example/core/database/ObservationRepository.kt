@@ -5,12 +5,17 @@ import com.example.core.model.AnomalySeverity
 import com.example.core.model.CorrelationRecord
 import com.example.core.model.EnvironmentalProfile
 import com.example.core.model.EvidenceCategory
+import com.example.core.model.GridCellReading
+import com.example.core.model.GridPlotMetric
+import com.example.core.model.GridSurveyConfig
 import com.example.core.model.NarrativeItem
 import com.example.core.model.ObservationSessionSummary
 import com.example.core.model.SamplingMode
 import com.example.core.model.SavedAudioClip
 import com.example.core.model.SensorCategory
 import com.example.core.model.TimelineEvent
+import com.example.core.model.VibrationOriginClass
+import com.example.core.model.VibrationStateLevel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.io.File
@@ -103,6 +108,15 @@ class ObservationRepository(private val db: EnvironDatabase) {
             )
         }
     }
+
+    val gridSurveys: Flow<List<GridSurveyConfig>> = db.gridSurveyDao().observeAll().map { list ->
+        list.map { it.toDomain() }
+    }
+
+    fun observeGridCells(surveyId: Long): Flow<List<GridCellReading>> =
+        db.gridCellReadingDao().observeForSurvey(surveyId).map { list ->
+            list.map { it.toDomain() }
+        }
 
     fun getPendingWriteQueueDepth(): Int = pendingWriteCount.get()
 
@@ -311,6 +325,98 @@ class ObservationRepository(private val db: EnvironDatabase) {
         db.timelineDao().deleteOlderThan(cutoff)
     }
 
+    suspend fun ensureDefaultGridSurvey(): Long {
+        if (db.gridSurveyDao().count() > 0) {
+            return db.gridSurveyDao().getById(1L)?.id ?: createGridSurvey("Room Survey Grid", 4, 4, 0.5f)
+        }
+        return createGridSurvey(
+            name = "Room Survey Grid (4x4)",
+            rows = 4,
+            cols = 4,
+            cellSpacingMeters = 0.5f
+        )
+    }
+
+    suspend fun createGridSurvey(
+        name: String,
+        rows: Int,
+        cols: Int,
+        cellSpacingMeters: Float,
+        activeMetric: GridPlotMetric = GridPlotMetric.COMPOSITE_ANOMALY,
+        notes: String = ""
+    ): Long {
+        val now = System.currentTimeMillis()
+        return db.gridSurveyDao().insert(
+            GridSurveyEntity(
+                name = name.trim().ifBlank { "Grid Survey" },
+                rows = rows.coerceIn(2, 10),
+                cols = cols.coerceIn(2, 10),
+                cellSpacingMeters = cellSpacingMeters.coerceIn(0.1f, 50f),
+                activeMetricName = activeMetric.name,
+                createdAtMs = now,
+                updatedAtMs = now,
+                notes = notes
+            )
+        )
+    }
+
+    suspend fun updateGridActiveMetric(surveyId: Long, metric: GridPlotMetric) {
+        val current = db.gridSurveyDao().getById(surveyId) ?: return
+        db.gridSurveyDao().update(
+            current.copy(
+                activeMetricName = metric.name,
+                updatedAtMs = System.currentTimeMillis()
+            )
+        )
+    }
+
+    suspend fun getGridSurveyById(surveyId: Long): GridSurveyConfig? =
+        db.gridSurveyDao().getById(surveyId)?.toDomain()
+
+    suspend fun getGridCellsForSurvey(surveyId: Long): List<GridCellReading> =
+        db.gridCellReadingDao().getForSurvey(surveyId).map { it.toDomain() }
+
+    suspend fun upsertGridCellReading(reading: GridCellReading): Long {
+        val id = db.gridCellReadingDao().upsert(
+            GridCellReadingEntity(
+                id = reading.id,
+                surveyId = reading.surveyId,
+                row = reading.row,
+                col = reading.col,
+                capturedAtMs = reading.capturedAtMs,
+                sampleCount = reading.sampleCount,
+                vibrationMmS = reading.vibrationMmS,
+                microVibrationAcMs2 = reading.microVibrationAcMs2,
+                vibrationDomHz = reading.vibrationDomHz,
+                vibrationStateName = reading.vibrationState.name,
+                originClassName = reading.originClass.name,
+                mechanicalScore = reading.mechanicalScore,
+                acousticScore = reading.acousticScore,
+                acousticDbFs = reading.acousticDbFs,
+                acousticDomHz = reading.acousticDomHz,
+                magTotalUt = reading.magTotalUt,
+                magDeltaUt = reading.magDeltaUt,
+                lux = reading.lux,
+                pressureHpa = reading.pressureHpa,
+                compositeAnomalyScore = reading.compositeAnomalyScore,
+                note = reading.note
+            )
+        )
+        db.gridSurveyDao().getById(reading.surveyId)?.let { s ->
+            db.gridSurveyDao().update(s.copy(updatedAtMs = System.currentTimeMillis()))
+        }
+        return id
+    }
+
+    suspend fun deleteGridCell(surveyId: Long, row: Int, col: Int) {
+        db.gridCellReadingDao().deleteCell(surveyId, row, col)
+    }
+
+    suspend fun deleteGridSurvey(surveyId: Long) {
+        db.gridCellReadingDao().deleteForSurvey(surveyId)
+        db.gridSurveyDao().deleteById(surveyId)
+    }
+
     suspend fun wipeAllLocalData() {
         db.samplePointDao().deleteAll()
         db.anomalyDao().deleteAll()
@@ -320,7 +426,45 @@ class ObservationRepository(private val db: EnvironDatabase) {
         db.annotationDao().deleteAll()
         db.sessionDao().deleteAll()
         db.audioClipDao().deleteAll()
+        db.gridCellReadingDao().deleteAll()
+        db.gridSurveyDao().deleteAll()
     }
+
+    private fun GridSurveyEntity.toDomain() = GridSurveyConfig(
+        id = id,
+        name = name,
+        rows = rows,
+        cols = cols,
+        cellSpacingMeters = cellSpacingMeters,
+        activeMetric = runCatching { GridPlotMetric.valueOf(activeMetricName) }.getOrDefault(GridPlotMetric.COMPOSITE_ANOMALY),
+        createdAtMs = createdAtMs,
+        updatedAtMs = updatedAtMs,
+        notes = notes
+    )
+
+    private fun GridCellReadingEntity.toDomain() = GridCellReading(
+        id = id,
+        surveyId = surveyId,
+        row = row,
+        col = col,
+        capturedAtMs = capturedAtMs,
+        sampleCount = sampleCount,
+        vibrationMmS = vibrationMmS,
+        microVibrationAcMs2 = microVibrationAcMs2,
+        vibrationDomHz = vibrationDomHz,
+        vibrationState = runCatching { VibrationStateLevel.valueOf(vibrationStateName) }.getOrDefault(VibrationStateLevel.QUIET),
+        originClass = runCatching { VibrationOriginClass.valueOf(originClassName) }.getOrDefault(VibrationOriginClass.NONE),
+        mechanicalScore = mechanicalScore,
+        acousticScore = acousticScore,
+        acousticDbFs = acousticDbFs,
+        acousticDomHz = acousticDomHz,
+        magTotalUt = magTotalUt,
+        magDeltaUt = magDeltaUt,
+        lux = lux,
+        pressureHpa = pressureHpa,
+        compositeAnomalyScore = compositeAnomalyScore,
+        note = note
+    )
 
     private fun AnomalyEntity.toDomain() = AnomalyRecord(
         id = id,

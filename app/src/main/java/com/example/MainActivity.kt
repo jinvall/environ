@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Menu
@@ -81,6 +82,7 @@ import com.example.ui.screens.AudioLabScreen
 import com.example.ui.screens.EnvironmentLabScreen
 import com.example.ui.screens.ExternalHardwareScreen
 import com.example.ui.screens.FrequencyLabScreen
+import com.example.ui.screens.GridSurveyScreen
 import com.example.ui.screens.MagneticLabScreen
 import com.example.ui.screens.MotionLabScreen
 import com.example.ui.screens.OverviewScreen
@@ -299,6 +301,7 @@ fun EnvironRootApp(vm: EnvironViewModel) {
                             composable(EnvironSection.SPATIAL.route) { Spatial3DScreen(vm) }
                             composable(EnvironSection.ANALYTICS.route) { AnalyticsSuiteScreen(vm) }
                             composable(EnvironSection.INVENTORY.route) { SensorInventoryScreen(vm) }
+                            composable(EnvironSection.GRID_SURVEY.route) { GridSurveyScreen(vm) }
                             composable(EnvironSection.MOTION.route) { MotionLabScreen(vm) }
                             composable(EnvironSection.MAGNETIC.route) { MagneticLabScreen(vm) }
                             composable(EnvironSection.FREQUENCY.route) { FrequencyLabScreen(vm) }
@@ -323,6 +326,7 @@ private fun sectionIcon(section: EnvironSection): ImageVector = when (section) {
     EnvironSection.SPATIAL -> Icons.Default.Layers
     EnvironSection.ANALYTICS -> Icons.Default.QueryStats
     EnvironSection.INVENTORY -> Icons.Default.Sensors
+    EnvironSection.GRID_SURVEY -> Icons.Default.GridOn
     EnvironSection.MOTION -> Icons.Default.Analytics
     EnvironSection.MAGNETIC -> Icons.Default.Explore
     EnvironSection.FREQUENCY -> Icons.Default.GraphicEq
