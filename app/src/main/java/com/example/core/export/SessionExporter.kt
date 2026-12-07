@@ -233,6 +233,26 @@ class SessionExporter(
         return ExportResult(zipFile, "ZIP Package", zipFile.length())
     }
 
+    fun exportAnalyticsCsv(snapshot: com.example.core.model.AnalyticsSnapshot): ExportResult {
+        val file = File(exportDir(), "environ_analytics_${snapshot.generatedAtMs}.csv")
+        file.bufferedWriter().use { w ->
+            w.appendLine("channel,unit,n,fs_hz,min,max,mean,median,p5,p95,iqr,std_dev,mad,skewness,excess_kurtosis,crest_factor,snr_db,allan_dev,drift_per_sec,stationarity_pct,shape")
+            snapshot.channelStats.forEach { st ->
+                w.appendLine("${st.label},${st.unit},${st.sampleCount},${st.sampleRateHz},${st.min},${st.max},${st.mean},${st.median},${st.p5},${st.p95},${st.iqr},${st.stdDev},${st.mad},${st.skewness},${st.excessKurtosis},${st.crestFactor},${st.snrDb},${st.allanDeviation},${st.linearDriftPerSec},${st.stationarityScore},\"${st.distributionShape}\"")
+            }
+            w.appendLine()
+            w.appendLine("correlation_matrix")
+            if (snapshot.correlationMatrix.labels.isNotEmpty()) {
+                w.appendLine("," + snapshot.correlationMatrix.labels.joinToString(","))
+                snapshot.correlationMatrix.labels.forEachIndexed { idx, rowLabel ->
+                    val row = snapshot.correlationMatrix.matrix[idx].joinToString(",") { "%.4f".format(it) }
+                    w.appendLine("$rowLabel,$row")
+                }
+            }
+        }
+        return ExportResult(file, "CSV", file.length())
+    }
+
     fun shareFile(file: File, mimeType: String) {
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
         val intent = Intent(Intent.ACTION_SEND).apply {

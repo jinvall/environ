@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.QueryStats
 import androidx.compose.material.icons.filled.Sensors
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Thermostat
@@ -73,6 +74,7 @@ import androidx.navigation.compose.rememberNavController
 import com.example.core.ai.configureAppCheck
 import com.example.ui.EnvironSection
 import com.example.ui.EnvironViewModel
+import com.example.ui.screens.AnalyticsSuiteScreen
 import com.example.ui.screens.AnomaliesScreen
 import com.example.ui.screens.AudioLabScreen
 import com.example.ui.screens.EnvironmentLabScreen
@@ -147,8 +149,8 @@ fun EnvironRootApp(vm: EnvironViewModel) {
     val primaryTabs = listOf(
         EnvironSection.OVERVIEW,
         EnvironSection.SPATIAL,
-        EnvironSection.MAGNETIC,
-        EnvironSection.FREQUENCY,
+        EnvironSection.ANALYTICS,
+        EnvironSection.INVENTORY,
         EnvironSection.ANOMALIES
     )
 
@@ -272,6 +274,7 @@ fun EnvironRootApp(vm: EnvironViewModel) {
                         ) {
                             composable(EnvironSection.OVERVIEW.route) { OverviewScreen(vm) { navigateTo(it) } }
                             composable(EnvironSection.SPATIAL.route) { Spatial3DScreen(vm) }
+                            composable(EnvironSection.ANALYTICS.route) { AnalyticsSuiteScreen(vm) }
                             composable(EnvironSection.INVENTORY.route) { SensorInventoryScreen(vm) }
                             composable(EnvironSection.MOTION.route) { MotionLabScreen(vm) }
                             composable(EnvironSection.MAGNETIC.route) { MagneticLabScreen(vm) }
@@ -295,6 +298,7 @@ fun EnvironRootApp(vm: EnvironViewModel) {
 private fun sectionIcon(section: EnvironSection): ImageVector = when (section) {
     EnvironSection.OVERVIEW -> Icons.Default.Dashboard
     EnvironSection.SPATIAL -> Icons.Default.Layers
+    EnvironSection.ANALYTICS -> Icons.Default.QueryStats
     EnvironSection.INVENTORY -> Icons.Default.Sensors
     EnvironSection.MOTION -> Icons.Default.Analytics
     EnvironSection.MAGNETIC -> Icons.Default.Explore

@@ -33,7 +33,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import com.example.core.dsp.SpectrumResult
 import com.example.core.model.AnomalySeverity
+import com.example.core.model.CorrelationMatrixData
 import com.example.core.model.EvidenceCategory
+import com.example.core.model.HistogramBin
+import com.example.core.model.OctaveBandLevel
 import com.example.core.model.ScientificExplanation
 import com.example.ui.theme.AcousticViolet
 import com.example.ui.theme.AlertCoral
@@ -424,6 +427,300 @@ fun ScientificExplanationBlock(exp: ScientificExplanation) {
             Text("Uncertainty & limits:", style = MaterialTheme.typography.labelMedium, color = TextMuted)
             exp.uncertainties.forEach { u ->
                 Text("• $u", style = MaterialTheme.typography.bodySmall, color = TextMuted)
+            }
+        }
+    }
+}
+
+@Composable
+fun CorrelationHeatmapChart(
+    data: CorrelationMatrixData,
+    modifier: Modifier = Modifier
+) {
+    if (data.labels.size < 2) {
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .height(120.dp)
+                .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            Text("Collecting samples across >= 2 sensors for correlation matrix...", style = MaterialTheme.typography.bodySmall, color = TextMuted)
+        }
+        return
+    }
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        // Header Row
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            Spacer(Modifier.weight(1.1f))
+            data.labels.forEach { lbl ->
+                Text(
+                    text = lbl.take(5),
+                    style = MonoReadoutSmall,
+                    color = TextSecondary,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+        data.labels.forEachIndexed { rIdx, rowLabel ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = rowLabel.take(6),
+                    style = MonoReadoutSmall,
+                    color = TextSecondary,
+                    modifier = Modifier.weight(1.1f)
+                )
+                data.matrix[rIdx].forEachIndexed { cIdx, rVal ->
+                    val bgColor = when {
+                        rIdx == cIdx -> TelemetryCyan.copy(alpha = 0.28f)
+                        rVal >= 0f -> NominalGreen.copy(alpha = (rVal * 0.72f).coerceIn(0.06f, 0.75f))
+                        else -> AlertCoral.copy(alpha = ((-rVal) * 0.72f).coerceIn(0.06f, 0.75f))
+                    }
+                    Surface(
+                        color = bgColor,
+                        shape = RoundedCornerShape(4.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            text = "${"%.2f".format(rVal)}",
+                            style = MonoReadoutSmall,
+                            color = TextPrimary,
+                            modifier = Modifier.padding(vertical = 6.dp, horizontal = 2.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun HistogramDistributionChart(
+    bins: List<HistogramBin>,
+    unit: String,
+    accentColor: Color = TelemetryCyan,
+    modifier: Modifier = Modifier
+) {
+    if (bins.isEmpty()) {
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .height(120.dp)
+                .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            Text("Collecting distribution samples ($unit)...", style = MaterialTheme.typography.bodySmall, color = TextMuted)
+        }
+        return
+    }
+    val maxFrac = max(0.05f, bins.maxOf { it.fraction })
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("Min ${"%.2f".format(bins.first().startVal)} $unit", style = MonoReadoutSmall, color = TextMuted)
+            Text("Max ${"%.2f".format(bins.last().endVal)} $unit", style = MonoReadoutSmall, color = TextMuted)
+        }
+        Spacer(Modifier.height(4.dp))
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(120.dp)
+                .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp))
+        ) {
+            val w = size.width
+            val h = size.height
+            val bw = w / max(1, bins.size)
+            bins.forEachIndexed { idx, b ->
+                val barH = (b.fraction / maxFrac).coerceIn(0f, 1f) * (h - 14f)
+                drawRect(
+                    color = accentColor.copy(alpha = 0.78f),
+                    topLeft = Offset(idx * bw + 2f, h - barH - 4f),
+                    size = Size((bw - 4f).coerceAtLeast(2f), barH)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun CorrelogramChart(
+    lags: List<Pair<Int, Float>>,
+    bestLag: Int,
+    modifier: Modifier = Modifier
+) {
+    if (lags.isEmpty()) return
+    Canvas(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(110.dp)
+            .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp))
+    ) {
+        val w = size.width
+        val h = size.height
+        val midY = h / 2f
+        drawLine(BezelBorder, Offset(0f, midY), Offset(w, midY), strokeWidth = 1.5f)
+        val bw = w / max(1, lags.size)
+        lags.forEachIndexed { idx, (lag, r) ->
+            val x = idx * bw + bw * 0.5f
+            val barH = (r * (midY - 8f))
+            val color = when {
+                lag == bestLag -> MagneticAmber
+                r >= 0f -> TelemetryCyan
+                else -> AlertCoral
+            }
+            drawLine(
+                color = color,
+                start = Offset(x, midY),
+                end = Offset(x, midY - barH),
+                strokeWidth = (bw * 0.6f).coerceIn(2f, 12f),
+                cap = StrokeCap.Round
+            )
+        }
+    }
+}
+
+@Composable
+fun PhaseScatterChart(
+    points: List<Pair<Float, Float>>,
+    slope: Float,
+    intercept: Float,
+    labelA: String,
+    labelB: String,
+    modifier: Modifier = Modifier
+) {
+    if (points.size < 4) return
+    val minX = points.minOf { it.first }
+    val maxX = points.maxOf { it.first }
+    val minY = points.minOf { it.second }
+    val maxY = points.maxOf { it.second }
+    val spanX = (maxX - minX).coerceAtLeast(1e-4f)
+    val spanY = (maxY - minY).coerceAtLeast(1e-4f)
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("X: $labelA", style = MonoReadoutSmall, color = TelemetryCyan)
+            Text("Y: $labelB", style = MonoReadoutSmall, color = MagneticAmber)
+        }
+        Spacer(Modifier.height(4.dp))
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(130.dp)
+                .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp))
+        ) {
+            val w = size.width
+            val h = size.height
+            points.forEach { (px, py) ->
+                val x = ((px - minX) / spanX).coerceIn(0f, 1f) * (w - 16f) + 8f
+                val y = h - (((py - minY) / spanY).coerceIn(0f, 1f) * (h - 16f) + 8f)
+                drawCircle(TelemetryCyan.copy(alpha = 0.72f), radius = 3.5f, center = Offset(x, y))
+            }
+            // Linear regression fit line
+            val yStartVal = slope * minX + intercept
+            val yEndVal = slope * maxX + intercept
+            val y1 = h - (((yStartVal - minY) / spanY).coerceIn(0f, 1f) * (h - 16f) + 8f)
+            val y2 = h - (((yEndVal - minY) / spanY).coerceIn(0f, 1f) * (h - 16f) + 8f)
+            drawLine(MagneticAmber, Offset(8f, y1), Offset(w - 8f, y2), strokeWidth = 2.5f)
+        }
+    }
+}
+
+@Composable
+fun CoherenceSpectrumChart(
+    freqs: List<Float>,
+    values: List<Float>,
+    peakFreqHz: Float?,
+    peakVal: Float,
+    modifier: Modifier = Modifier
+) {
+    if (freqs.size < 2 || values.size < 2) {
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .height(110.dp)
+                .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            Text("Awaiting multi-segment coherence window...", style = MaterialTheme.typography.bodySmall, color = TextMuted)
+        }
+        return
+    }
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(
+                text = "Peak Coherence C²=${"%.2f".format(peakVal)} @ ${peakFreqHz?.let { "${"%.1f".format(it)} Hz" } ?: "--"}",
+                style = MonoReadoutSmall,
+                color = AcousticViolet
+            )
+            Text("0..${"%.0f".format(freqs.last())} Hz", style = MonoReadoutSmall, color = TextMuted)
+        }
+        Spacer(Modifier.height(4.dp))
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(110.dp)
+                .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp))
+        ) {
+            val w = size.width
+            val h = size.height
+            drawLine(BezelBorder, Offset(0f, h * 0.5f), Offset(w, h * 0.5f), strokeWidth = 1f)
+            val path = Path()
+            values.forEachIndexed { idx, c ->
+                val x = w * idx / max(1, values.size - 1).toFloat()
+                val y = h - c.coerceIn(0f, 1f) * (h - 12f) - 6f
+                if (idx == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            drawPath(path, color = AcousticViolet, style = Stroke(width = 2.5f, cap = StrokeCap.Round))
+        }
+    }
+}
+
+@Composable
+fun OctaveBandBarChart(
+    bands: List<OctaveBandLevel>,
+    accentColor: Color = AcousticViolet,
+    modifier: Modifier = Modifier
+) {
+    if (bands.isEmpty()) {
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .height(110.dp)
+                .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            Text("Start live mic to display 9-band ISO octave levels...", style = MaterialTheme.typography.bodySmall, color = TextMuted)
+        }
+        return
+    }
+    Column(modifier = modifier.fillMaxWidth()) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(110.dp)
+                .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp))
+        ) {
+            val w = size.width
+            val h = size.height
+            val bw = w / max(1, bands.size)
+            bands.forEachIndexed { idx, band ->
+                val norm = ((band.levelDb + 90f) / 80f).coerceIn(0.04f, 1f)
+                val barH = norm * (h - 12f)
+                val color = if (norm > 0.78f) AlertCoral else if (norm > 0.55f) MagneticAmber else accentColor
+                drawRect(
+                    color = color,
+                    topLeft = Offset(idx * bw + 4f, h - barH - 4f),
+                    size = Size((bw - 8f).coerceAtLeast(4f), barH)
+                )
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            bands.forEach { b ->
+                Text(b.label, style = MonoReadoutSmall, color = TextMuted)
             }
         }
     }

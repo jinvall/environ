@@ -171,10 +171,15 @@ fun EnvironmentLabScreen(vm: EnvironViewModel) {
                     color = TextPrimary
                 )
                 env.barometricAltitudeM?.let {
-                    Text("ISA Pressure Altitude: ${"%.1f".format(it)} m | Trend: ${env.pressureTrendLabel}", style = MonoReadoutSmall, color = TelemetryCyan)
+                    val varioText = env.variometerMs?.let { v -> " | Vario: ${"%+.2f".format(v)} m/s" } ?: ""
+                    val rhoText = env.isaAirDensityKgM3?.let { r -> " | ρ_air: ${"%.3f".format(r)} kg/m³" } ?: ""
+                    Text("ISA Pressure Altitude: ${"%.1f".format(it)} m$varioText$rhoText", style = MonoReadoutSmall, color = TelemetryCyan)
+                    Text("Barometric Trend: ${env.pressureTrendLabel}", style = MonoReadoutSmall, color = TextSecondary)
                 }
                 Text(
-                    "Ambient Light: " + (env.illuminanceLux?.let { "${"%.1f".format(it)} lx (var ${"%.1f".format(env.luxVariance)})" } ?: "Unavailable"),
+                    "Ambient Light: " + (env.illuminanceLux?.let {
+                        "${"%.1f".format(it)} lx (var ${"%.1f".format(env.luxVariance)}, flicker mod ${"%.1f".format(env.luxFlickerModulationPct)}%)"
+                    } ?: "Unavailable"),
                     style = MonoReadoutSmall,
                     color = TextPrimary
                 )
@@ -184,8 +189,9 @@ fun EnvironmentLabScreen(vm: EnvironViewModel) {
                     style = MonoReadoutSmall,
                     color = TextSecondary
                 )
+                val dewText = env.dewPointC?.let { " | Magnus Dew Point: ${"%.1f".format(it)} °C" } ?: ""
                 Text(
-                    "Ambient Air Temperature: " + (env.ambientTempC?.let { "${"%.1f".format(it)} °C" } ?: "Not present on phone"),
+                    "Ambient Air Temperature: " + (env.ambientTempC?.let { "${"%.1f".format(it)} °C$dewText" } ?: "Not present on phone"),
                     style = MonoReadoutSmall,
                     color = if (env.ambientTempC != null) NominalGreen else TextMuted
                 )
@@ -283,10 +289,17 @@ fun EnvironmentLabScreen(vm: EnvironViewModel) {
                         Text("Waiting for location fix...", style = MaterialTheme.typography.bodySmall, color = TextMuted)
                     }
                     Text(
-                        "Satellites: ${pos.usedSatellites}/${pos.visibleSatellites} used | Mean C/N₀: ${"%.1f".format(pos.meanCn0DbHz)} dB-Hz",
+                        "Satellites: ${pos.usedSatellites}/${pos.visibleSatellites} used | C/N₀ mean ${"%.1f".format(pos.meanCn0DbHz)} (min ${"%.1f".format(pos.minCn0DbHz)}, max ${"%.1f".format(pos.maxCn0DbHz)}) dB-Hz",
                         style = MonoReadoutSmall,
                         color = TextSecondary
                     )
+                    if (pos.constellationCounts.isNotEmpty()) {
+                        Text(
+                            "Constellations: ${pos.constellationCounts.entries.joinToString(" | ") { "${it.key}:${it.value}" }}",
+                            style = MonoReadoutSmall,
+                            color = NominalGreen
+                        )
+                    }
                 }
             }
         }

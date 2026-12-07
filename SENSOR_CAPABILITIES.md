@@ -1,9 +1,9 @@
 # Sensor Capabilities & Hardware Matrix
 
-ENVIRON performs runtime discovery using `SensorManager.getSensorList(Sensor.TYPE_ALL)` and builds the UI dynamically around the device's actual sensors:
-- **Motion**: Accelerometer, Linear Acceleration, Gyroscope, Gravity, Rotation Vector, Game Rotation Vector, Geomagnetic Rotation Vector, Significant Motion, Step Detector/Counter, Tilt/Motion/Stationary detectors, Vendor motion types.
-- **Magnetic**: 3-Axis Magnetometer (calibrated & uncalibrated).
-- **Environmental**: Barometer (`TYPE_PRESSURE`), Ambient Light (`TYPE_LIGHT`), Proximity (`TYPE_PROXIMITY`), Relative Humidity (`TYPE_RELATIVE_HUMIDITY`), Ambient Temperature (`TYPE_AMBIENT_TEMPERATURE`).
-- **Positioning**: `LocationManager` + `GnssStatus` (GNSS vs Network distinction, satellite count, C/N0, `GeomagneticField` declination).
-- **Audio & Optical**: `AudioRecord` PCM microphone capture (with explicit `RECORD_AUDIO`) and optional CameraX `ImageAnalysis` (with explicit `CAMERA`).
+ENVIRON performs runtime discovery using `SensorManager.getSensorList(Sensor.TYPE_ALL)` plus `AudioManager` microphone hardware inspection (`AudioManager.microphones` / `GET_DEVICES_INPUTS` / `PackageManager.FEATURE_MICROPHONE`) and builds the UI dynamically around the device's actual sensors:
+- **Motion**: Accelerometer (calibrated & uncalibrated factory bias), Linear Acceleration, Gyroscope (calibrated & uncalibrated drift), Gravity, Rotation Vector, Game Rotation Vector, Geomagnetic Rotation Vector, Significant Motion, Step Detector/Counter (with live cadence in spm), Hinge Angle, Tilt/Motion/Stationary detectors, Vendor motion types, plus derived kinematics metrology (3D Jerk `|da/dt|`, ISO 10816 vibration velocity `mm/s`, Allan Deviation).
+- **Magnetic**: 3-Axis Magnetometer (calibrated & uncalibrated factory hard-iron offset), spatial gradient `d|B|/dt`, AC hum spectral ratio, and NOAA/WMM `GeomagneticField` residual comparison.
+- **Environmental**: Barometer (`TYPE_PRESSURE` with climb/sink variometer `m/s` and ISA air density `kg/m³`), Ambient Light (`TYPE_LIGHT` with flicker modulation `%`), Proximity (`TYPE_PROXIMITY`), Relative Humidity (`TYPE_RELATIVE_HUMIDITY`), Ambient Temperature (`TYPE_AMBIENT_TEMPERATURE` + Magnus-Tetens dew point `°C`).
+- **Positioning**: `LocationManager` + `GnssStatus` (GNSS vs Network distinction, satellite count, C/N₀ min/mean/max, per-constellation breakdown for GPS/GLONASS/Galileo/BeiDou/QZSS/SBAS/NavIC, `GeomagneticField` declination & reference flux).
+- **Audio & Optical**: Physical Microphone(s) registered directly in `Sensor Inventory` (`SensorCategory.AUDIO`), `AudioRecord` PCM/dBFS live telemetry (`SignalChannel.MICROPHONE_PCM` & `MICROPHONE_DBFS`), IEC 61672 A/C-weighted estimates, 9-band ISO octave analyzer, WAV recording/playback, and optional CameraX `ImageAnalysis` (with explicit `CAMERA`).
 - **Device Telemetry**: `BatteryManager`, `PowerManager.ThermalStatus`, `/sys/class/thermal`, `ActivityManager.MemoryInfo`, `WifiManager`/`ConnectivityManager`/`TelephonyManager` metadata.

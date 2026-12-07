@@ -93,6 +93,8 @@ fun OverviewScreen(
     val freqState by vm.frequencyState.collectAsStateWithLifecycle()
     val activeSessionId by vm.activeSessionId.collectAsStateWithLifecycle()
     val audio by vm.audio.collectAsStateWithLifecycle()
+    val metrology by vm.metrology.collectAsStateWithLifecycle()
+    val analytics by vm.analyticsSnapshot.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
 
     var narrativeExpanded by remember { mutableStateOf(false) }
@@ -368,6 +370,62 @@ fun OverviewScreen(
                     Text(
                         text = environment.illuminanceLux?.let { "Light ${"%.0f".format(it)} lx" }
                             ?: "Bat ${"%.1f".format(environment.batteryTempC ?: 0f)}°C",
+                        style = MonoReadoutSmall,
+                        color = TextSecondary
+                    )
+                }
+            }
+        }
+
+        // 4b. Microphone Acoustic Sensor & Analytics Suite Summary
+        item {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                InstrumentCard(
+                    title = "Microphone",
+                    evidence = if (audio.isCapturing) EvidenceCategory.MEASURED else EvidenceCategory.UNKNOWN,
+                    accentColor = AlertCoral,
+                    modifier = Modifier.weight(1f),
+                    trailing = {
+                        AssistChip(
+                            onClick = { onNavigate(EnvironSection.AUDIO) },
+                            label = { Text(if (audio.isCapturing) "Live" else "Open") }
+                        )
+                    }
+                ) {
+                    Text(
+                        text = if (audio.isCapturing) "${"%.1f".format(audio.relativeDbFs)} dBFS" else "Standby",
+                        style = MonoReadoutLarge,
+                        color = if (audio.isCapturing) AlertCoral else TextMuted
+                    )
+                    Text(
+                        text = if (audio.isCapturing) {
+                            "${"%.1f".format(audio.weightedDbaApprox)} dBA* • ${"%.0f".format(audio.dominantFrequencyHz)} Hz"
+                        } else "${audio.hardwareMicCount} mic(s) in inventory",
+                        style = MonoReadoutSmall,
+                        color = TextSecondary
+                    )
+                }
+
+                InstrumentCard(
+                    title = "Analytics Suite",
+                    evidence = EvidenceCategory.DERIVED,
+                    accentColor = TelemetryCyan,
+                    modifier = Modifier.weight(1f),
+                    trailing = {
+                        AssistChip(
+                            onClick = { onNavigate(EnvironSection.ANALYTICS) },
+                            label = { Text("Suite") },
+                            modifier = Modifier.testTag("open_analytics_chip")
+                        )
+                    }
+                ) {
+                    Text(
+                        text = "${"%.0f".format(analytics.stationarityIndexPct)}% Stable",
+                        style = MonoReadoutLarge,
+                        color = TelemetryCyan
+                    )
+                    Text(
+                        text = "Vib ${"%.2f".format(metrology.vibrationVelocityMmS)} mm/s • ${analytics.channelStats.size} ch",
                         style = MonoReadoutSmall,
                         color = TextSecondary
                     )

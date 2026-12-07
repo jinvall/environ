@@ -358,4 +358,212 @@ object DspEngine {
         while (p * 2 <= v) p *= 2
         return p
     }
+
+    /**
+     * IEC 61672 A-weighting gain (dB) at frequency f (Hz).
+     */
+    fun aWeightingDb(f: Double): Double {
+        if (f <= 1.0) return -80.0
+        val f2 = f * f
+        val num = 12194.0 * 12194.0 * f2 * f2
+        val den = (f2 + 20.6 * 20.6) *
+            sqrt((f2 + 107.7 * 107.7) * (f2 + 737.9 * 737.9)) *
+            (f2 + 12194.0 * 12194.0)
+        val ra = num / max(den, 1e-12)
+        return 20.0 * log10(max(ra, 1e-9)) + 2.0
+    }
+
+    /**
+     * IEC 61672 C-weighting gain (dB) at frequency f (Hz).
+     */
+    fun cWeightingDb(f: Double): Double {
+        if (f <= 1.0) return -60.0
+        val f2 = f * f
+        val num = 12194.0 * 12194.0 * f2
+        val den = (f2 + 20.6 * 20.6) * (f2 + 12194.0 * 12194.0)
+        val rc = num / max(den, 1e-12)
+        return 20.0 * log10(max(rc, 1e-9)) + 0.06
+    }
+
+    data class AcousticDescriptors(
+        val spectralFlatness: Float,
+        val spectralRollOffHz: Float,
+        val thdPercent: Float,
+        val aWeightedDeltaDb: Float,
+        val cWeightedDeltaDb: Float,
+        val octaveBands: List<Pair<Float, Float>>
+    )
+
+    fun analyzeAcousticDescriptors(spectrum: SpectrumResult): AcousticDescriptors {
+        val bins = spectrum.magnitudes.size
+        if (bins < 4) {
+            return AcousticDescriptors(0f, 0f, 0f, 0f, 0f, emptyList())
+        }
+
+        // Wiener entropy (Spectral Flatness) & Roll-off (85%)
+        var logSum = 0.0
+        var arithSum = 0.0
+        var aWeightedPower = 0.0
+        var cWeightedPower = 0.0
+        val count = bins - 1
+        for (k in 1 until bins) {
+            val p = (spectrum.magnitudes[k] * spectrum.magnitudes[k]).toDouble().coerceAtLeast(1e-12)
+            logSum += ln(p)
+            arithSum += p
+            val f = spectrum.frequenciesHz[k].toDouble()
+            aWeightedPower += p * Math.pow(10.0, aWeightingDb(f) / 10.0)
+            cWeightedPower += p * Math.pow(10.0, cWeightingDb(f) / 10.0)
+        }
+        val geomMean = kotlin.math.exp(logSum / max(1, count))
+        val arithMean = arithSum / max(1, count)
+        val flatness = (geomMean / max(arithMean, 1e-12)).toFloat().coerceIn(0f, 1f)
+
+        val targetEnergy = arithSum * 0.85
+        var running = 0.0
+        var rollOff = spectrum.nyquistHz
+        for (k in 1 until bins) {
+            val p = (spectrum.magnitudes[k] * spectrum.magnitudes[k]).toDouble()
+            running += p
+            if (running >= targetEnergy) {
+                rollOff = spectrum.frequenciesHz[k]
+                break
+            }
+        }
+
+        val aDeltaDb = (10.0 * log10(max(aWeightedPower, 1e-12) / max(arithSum, 1e-12))).toFloat()
+        val cDeltaDb = (10.0 * log10(max(cWeightedPower, 1e-12) / max(arithSum, 1e-12))).toFloat()
+
+        // Total Harmonic Distortion (THD %)
+        val fundamental = spectrum.dominantMagnitude.toDouble()
+        val thd = if (fundamental > 1e-5 && spectrum.harmonics.isNotEmpty()) {
+            val harmSq = spectrum.harmonics.sumOf { (it.magnitude * it.magnitude).toDouble() }
+            (sqrt(harmSq) / fundamental * 100.0).toFloat().coerceIn(0f, 200f)
+        } else 0f
+
+        // Standard ISO Octave center frequencies within Nyquist
+        val centers = floatArrayOf(31.5f, 63f, 125f, 250f, 500f, 1000f, 2000f, 4000f, 8000f, 16000f)
+        val bands = mutableListOf<Pair<Float, Float>>()
+        for (fc in centers) {
+            if (fc * 0.707f >= spectrum.nyquistHz) break
+            val low = fc / 1.4142135f
+            val high = fc * 1.4142135f
+            var bandPower = 0.0
+            for (k in 1 until bins) {
+                val f = spectrum.frequenciesHz[k]
+                if (f in low..high) {
+                    val m = spectrum.magnitudes[k].toDouble()
+                    bandPower += m * m
+                }
+            }
+            val db = (10.0 * log10(max(bandPower, 1e-11))).toFloat()
+            bands.add(fc to db)
+        }
+
+        return AcousticDescriptors(
+            spectralFlatness = flatness,
+            spectralRollOffHz = rollOff,
+            thdPercent = thd,
+            aWeightedDeltaDb = aDeltaDb,
+            cWeightedDeltaDb = cDeltaDb,
+            octaveBands = bands
+        )
+    }
+
+    /**
+     * Computes Welch-style averaged magnitude-squared spectral coherence C_xy(f) in [0, 1]
+     * between two equal-rate real signals across overlapping sub-windows.
+     */
+    fun computeSpectralCoherence(
+        a: FloatArray,
+        b: FloatArray,
+        sampleRateHz: Float
+    ): Triple<List<Float>, List<Float>, Pair<Float?, Float>> {
+        val len = minOf(a.size, b.size)
+        if (len < 32) return Triple(emptyList(), emptyList(), null to 0f)
+        val segSize = highestPowerOfTwo((len / 2).coerceAtLeast(16)).coerceIn(16, 128)
+        val step = max(8, segSize / 2)
+        val bins = segSize / 2
+        val win = windowCoefficients(segSize, WindowType.HANN)
+
+        val pxx = DoubleArray(bins)
+        val pyy = DoubleArray(bins)
+        val pxyR = DoubleArray(bins)
+        val pxyI = DoubleArray(bins)
+
+        var start = 0
+        var segments = 0
+        while (start + segSize <= len) {
+            val reX = DoubleArray(segSize)
+            val imX = DoubleArray(segSize)
+            val reY = DoubleArray(segSize)
+            val imY = DoubleArray(segSize)
+            var meanX = 0.0
+            var meanY = 0.0
+            for (i in 0 until segSize) {
+                meanX += a[start + i]
+                meanY += b[start + i]
+            }
+            meanX /= segSize
+            meanY /= segSize
+            for (i in 0 until segSize) {
+                reX[i] = (a[start + i] - meanX) * win[i]
+                reY[i] = (b[start + i] - meanY) * win[i]
+            }
+            fftInPlace(reX, imX)
+            fftInPlace(reY, imY)
+            for (k in 0 until bins) {
+                pxx[k] += reX[k] * reX[k] + imX[k] * imX[k]
+                pyy[k] += reY[k] * reY[k] + imY[k] * imY[k]
+                // X * conj(Y)
+                pxyR[k] += reX[k] * reY[k] + imX[k] * imY[k]
+                pxyI[k] += imX[k] * reY[k] - reX[k] * imY[k]
+            }
+            segments++
+            start += step
+        }
+        if (segments < 2) return Triple(emptyList(), emptyList(), null to 0f)
+
+        val freqs = ArrayList<Float>(bins)
+        val coh = ArrayList<Float>(bins)
+        val df = sampleRateHz.coerceAtLeast(1f) / segSize
+        var peakFreq: Float? = null
+        var peakVal = 0f
+        for (k in 1 until bins) {
+            val f = k * df
+            val crossMagSq = pxyR[k] * pxyR[k] + pxyI[k] * pxyI[k]
+            val denom = pxx[k] * pyy[k]
+            val c = if (denom > 1e-12) (crossMagSq / denom).toFloat().coerceIn(0f, 1f) else 0f
+            freqs.add(f)
+            coh.add(c)
+            if (c > peakVal) {
+                peakVal = c
+                peakFreq = f
+            }
+        }
+        return Triple(freqs, coh, peakFreq to peakVal)
+    }
+
+    /**
+     * Overlapping Allan Deviation at cluster size m for sensor stability / noise-floor metrology.
+     */
+    fun computeAllanDeviation(samples: FloatArray, clusterSize: Int = 4): Float {
+        if (samples.size < clusterSize * 2 + 2) return 0f
+        val m = clusterSize.coerceAtLeast(1)
+        val clusterMeans = mutableListOf<Double>()
+        var i = 0
+        while (i + m <= samples.size) {
+            var sum = 0.0
+            for (j in 0 until m) sum += samples[i + j]
+            clusterMeans.add(sum / m)
+            i++
+        }
+        if (clusterMeans.size < 2) return 0f
+        var diffSqSum = 0.0
+        val pairs = clusterMeans.size - 1
+        for (k in 0 until pairs) {
+            val d = clusterMeans[k + 1] - clusterMeans[k]
+            diffSqSum += d * d
+        }
+        return sqrt(diffSqSum / (2.0 * pairs)).toFloat()
+    }
 }

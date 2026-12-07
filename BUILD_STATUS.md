@@ -13,11 +13,11 @@
 - **KSP / Room Schema & Codegen**: **PASSED**
 
 ## Test Execution Summary (`gradle :app:testDebugUnitTest`)
-- **Total Tests Executed**: **12**
-- **Passed**: **12** (0 failed, 0 errors, 0 skipped)
+- **Total Tests Executed**: **16**
+- **Passed**: **16** (0 failed, 0 errors, 0 skipped)
 
 ### Breakdown by Test Suite
-1. **`com.example.ScientificEnginesTest`** (8/8 passed):
+1. **`com.example.ScientificEnginesTest`** (11/11 passed):
    - Vector & quaternion rotation magnitude preservation
    - Hard-iron magnetic calibration offset centering
    - Radix-2 FFT peak detection & 2nd harmonic detection on 10 Hz + 20 Hz test signal
@@ -26,10 +26,14 @@
    - Anomaly detector spike flagging & baseline preservation
    - 4D `LightweightIsolationForest` outlier scoring
    - `CorrelationEngine` lagged cross-correlation peak detection
-2. **`com.example.ExampleRobolectricTest`** (3/3 passed, SDK 36):
+   - `AnalyticsEngine` descriptive statistics, regression fit (`R²`), histogram binning, and Welch spectral coherence
+   - `DspEngine` IEC 61672 A/C weighting, THD %, spectral flatness, roll-off, and ISO octave band energy analysis
+   - Overlapping Allan Deviation noise stability verification
+2. **`com.example.ExampleRobolectricTest`** (4/4 passed, SDK 36):
    - Application string resource verification (`Environ`)
    - In-memory Room database profile initialization & session persistence
-   - Jetpack Compose `EnvironRootApp` UI render & primary tab navigation smoke test (`Overview` -> `Magnetic Lab` -> `Anomalies`)
+   - `SensorAcquisitionManager` hardware microphone discovery in `SensorCategory.AUDIO` & capability summary
+   - Jetpack Compose `EnvironRootApp` UI render & primary tab navigation smoke test (`Overview` -> `Analytics Suite` -> `Sensor Inventory` -> `Anomalies`)
 3. **`com.example.ExampleUnitTest`** (1/1 passed):
    - Baseline JVM unit test sanity check
 

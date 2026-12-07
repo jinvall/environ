@@ -167,4 +167,66 @@ class ScientificEnginesTest {
         assertTrue("Expected strong positive correlation, got $peakCorr", peakCorr > 0.8f)
         assertEquals(2, lag)
     }
+
+    @Test
+    fun `analytics engine computes distribution moments, regression and coherence`() {
+        val fs = 50f
+        val a = FloatArray(128) { i -> (10.0 + 2.0 * sin(2.0 * PI * 5.0 * i / fs)).toFloat() }
+        val b = FloatArray(128) { i -> (2.0 * a[i] - 5.0).toFloat() }
+        val stats = com.example.core.analytics.AnalyticsEngine.computeChannelStats(
+            channelKey = "TEST",
+            label = "Test Signal",
+            unit = "u",
+            samples = a,
+            sampleRateHz = fs
+        )
+        assertNotNull(stats)
+        assertEquals(10f, stats!!.mean, 0.25f)
+        assertEquals(10f, stats.median, 0.35f)
+        assertTrue(stats.p95 > stats.p5)
+        assertTrue(stats.stdDev > 1.0f)
+        assertTrue(stats.stationarityScore > 80f)
+
+        val coherence = com.example.core.analytics.AnalyticsEngine.computePairwiseCoherence(
+            labelA = "Signal A",
+            labelB = "Signal B",
+            samplesA = a,
+            samplesB = b,
+            sampleRateHz = fs
+        )
+        assertNotNull(coherence)
+        assertEquals(1f, coherence!!.pearsonR, 0.02f)
+        assertEquals(1f, coherence.rSquared, 0.02f)
+        assertEquals(2f, coherence.slope, 0.05f)
+        assertTrue("Expected strong Welch coherence > 0.85, got ${coherence.peakCoherenceValue}", coherence.peakCoherenceValue > 0.85f)
+
+        val hist = com.example.core.analytics.AnalyticsEngine.computeHistogram(a, binsCount = 8)
+        assertEquals(8, hist.size)
+        assertEquals(128, hist.sumOf { it.count })
+    }
+
+    @Test
+    fun `dsp acoustic descriptors compute weighting, thd, flatness and octave bands`() {
+        val fs = 44100f
+        val n = 1024
+        val samples = FloatArray(n) { i ->
+            (0.8 * sin(2.0 * PI * 1000.0 * i / fs) + 0.08 * sin(2.0 * PI * 2000.0 * i / fs)).toFloat()
+        }
+        val spec = DspEngine.analyzeSpectrum(samples, fs, WindowType.HANN)
+        val desc = DspEngine.analyzeAcousticDescriptors(spec)
+        assertTrue("Expected non-empty octave bands", desc.octaveBands.isNotEmpty())
+        assertTrue("Expected THD near 10%, got ${desc.thdPercent}", desc.thdPercent in 4f..20f)
+        assertTrue("Expected tonal flatness < 0.3, got ${desc.spectralFlatness}", desc.spectralFlatness < 0.3f)
+        assertEquals(0.0, DspEngine.aWeightingDb(1000.0), 0.1)
+    }
+
+    @Test
+    fun `allan deviation is lower for quiet constant signal than noisy signal`() {
+        val quiet = FloatArray(64) { 9.81f }
+        val noisy = FloatArray(64) { i -> 9.81f + (2.0 * sin(i * 0.35) + 0.8 * (i % 5 - 2)).toFloat() }
+        val adQuiet = DspEngine.computeAllanDeviation(quiet, clusterSize = 4)
+        val adNoisy = DspEngine.computeAllanDeviation(noisy, clusterSize = 4)
+        assertEquals(0f, adQuiet, 1e-4f)
+        assertTrue(adNoisy > adQuiet)
+    }
 }

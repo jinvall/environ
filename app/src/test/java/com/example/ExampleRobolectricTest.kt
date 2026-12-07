@@ -8,9 +8,12 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
+import android.content.pm.PackageManager
 import com.example.core.database.EnvironDatabase
 import com.example.core.database.ObservationRepository
 import com.example.core.model.SamplingMode
+import com.example.core.model.SensorCategory
+import com.example.core.sensor.SensorAcquisitionManager
 import com.example.ui.EnvironViewModel
 import com.example.ui.theme.EnvironTheme
 import kotlinx.coroutines.runBlocking
@@ -21,6 +24,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -56,7 +60,17 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `environ root app renders overview and navigates primary tabs`() {
+    fun `sensor acquisition manager registers hardware microphone in audio category when present`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        Shadows.shadowOf(app.packageManager).setSystemFeature(PackageManager.FEATURE_MICROPHONE, true)
+        val manager = SensorAcquisitionManager(app)
+        val audioSensors = manager.sensors.value.filter { it.category == SensorCategory.AUDIO }
+        assertTrue("Expected at least 1 microphone descriptor in inventory", audioSensors.isNotEmpty())
+        assertTrue(manager.getCapabilitySummary().hasMicrophone)
+    }
+
+    @Test
+    fun `environ root app renders overview and navigates primary tabs including analytics suite`() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val vm = EnvironViewModel(app)
         composeRule.setContent {
@@ -67,9 +81,16 @@ class ExampleRobolectricTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText("ENVIRON").assertIsDisplayed()
         composeRule.onNodeWithTag("open_drawer_button").assertIsDisplayed()
-        composeRule.onNodeWithTag("nav_magnetic").performClick()
+
+        composeRule.onNodeWithTag("nav_analytics").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("• Magnetic Lab").assertIsDisplayed()
+        composeRule.onNodeWithText("• Analytics Suite").assertIsDisplayed()
+        composeRule.onNodeWithTag("analytics_suite_screen").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("nav_inventory").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("• Sensor Inventory").assertIsDisplayed()
+
         composeRule.onNodeWithTag("nav_anomalies").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("• Anomalies").assertIsDisplayed()

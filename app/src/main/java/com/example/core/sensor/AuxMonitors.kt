@@ -13,7 +13,9 @@ import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
 import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
@@ -32,6 +34,7 @@ import com.example.core.dsp.DspEngine
 import com.example.core.dsp.SpectrumResult
 import com.example.core.dsp.WindowType
 import com.example.core.model.AudioMetrics
+import com.example.core.model.OctaveBandLevel
 import com.example.core.model.OpticalMetrics
 import com.example.core.model.PositionMetrics
 import com.example.core.model.TelemetryMetrics
@@ -100,16 +103,36 @@ class LocationPositioningManager(private val context: Context) {
                     override fun onSatelliteStatusChanged(status: GnssStatus) {
                         var used = 0
                         var cn0Sum = 0f
+                        var minCn0 = Float.MAX_VALUE
+                        var maxCn0 = 0f
+                        val constellations = mutableMapOf<String, Int>()
                         val count = status.satelliteCount
                         for (i in 0 until count) {
                             if (status.usedInFix(i)) used++
-                            cn0Sum += status.getCn0DbHz(i)
+                            val cn0 = status.getCn0DbHz(i)
+                            cn0Sum += cn0
+                            if (cn0 > 0f && cn0 < minCn0) minCn0 = cn0
+                            if (cn0 > maxCn0) maxCn0 = cn0
+                            val cName = when (status.getConstellationType(i)) {
+                                GnssStatus.CONSTELLATION_GPS -> "GPS"
+                                GnssStatus.CONSTELLATION_GLONASS -> "GLONASS"
+                                GnssStatus.CONSTELLATION_GALILEO -> "Galileo"
+                                GnssStatus.CONSTELLATION_BEIDOU -> "BeiDou"
+                                GnssStatus.CONSTELLATION_QZSS -> "QZSS"
+                                GnssStatus.CONSTELLATION_SBAS -> "SBAS"
+                                GnssStatus.CONSTELLATION_IRNSS -> "NavIC"
+                                else -> "Other"
+                            }
+                            constellations[cName] = (constellations[cName] ?: 0) + 1
                         }
                         val meanCn0 = if (count > 0) cn0Sum / count else 0f
                         _position.value = _position.value.copy(
                             visibleSatellites = count,
                             usedSatellites = used,
-                            meanCn0DbHz = meanCn0
+                            meanCn0DbHz = meanCn0,
+                            maxCn0DbHz = maxCn0,
+                            minCn0DbHz = if (minCn0 == Float.MAX_VALUE) 0f else minCn0,
+                            constellationCounts = constellations
                         )
                     }
                 }
@@ -164,13 +187,13 @@ class LocationPositioningManager(private val context: Context) {
             horizontalAccuracyM = if (loc.hasAccuracy()) loc.accuracy else null,
             verticalAccuracyM = vertAcc,
             confidenceLabel = conf,
-            lastFixMs = loc.time,
-            // Store geomagnetic declination via callback below
+            lastFixMs = loc.time
         )
-        onDeclinationUpdated?.invoke(geomag.declination)
+        // fieldStrength in GeomagneticField is nanotesla -> convert to microtesla (/ 1000f)
+        onGeomagneticReferenceUpdated?.invoke(geomag.declination, geomag.fieldStrength / 1000f, geomag.inclination)
     }
 
-    var onDeclinationUpdated: ((Float) -> Unit)? = null
+    var onGeomagneticReferenceUpdated: ((declinationDeg: Float, fieldStrengthUt: Float, inclinationDeg: Float) -> Unit)? = null
 }
 
 /**
@@ -308,6 +331,8 @@ class AudioCaptureEngine(private val context: Context) {
     private val _spectrogramHistory = MutableStateFlow<List<FloatArray>>(emptyList())
     val spectrogramHistory: StateFlow<List<FloatArray>> = _spectrogramHistory.asStateFlow()
 
+    var onAudioFrame: ((AudioMetrics, FloatArray) -> Unit)? = null
+
     private var captureJob: Job? = null
     private var playbackJob: Job? = null
     private var audioRecord: AudioRecord? = null
@@ -319,6 +344,43 @@ class AudioCaptureEngine(private val context: Context) {
     @Volatile private var activeSampleRate = 44100
 
     private var prevRms = 0f
+
+    init {
+        refreshHardwareMicSummary()
+    }
+
+    fun refreshHardwareMicSummary() {
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        val perm = hasRecordPermission()
+        var count = 0
+        var summary = "No microphone reported"
+        if (am != null) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val mics = runCatching { am.microphones }.getOrNull().orEmpty()
+                if (mics.isNotEmpty()) {
+                    count = mics.size
+                    summary = "$count hardware mic(s): ${mics.first().description.ifBlank { "Internal Array" }}"
+                }
+            }
+            if (count == 0) {
+                val inputs = runCatching { am.getDevices(AudioManager.GET_DEVICES_INPUTS) }.getOrNull().orEmpty()
+                    .filter { it.type == AudioDeviceInfo.TYPE_BUILTIN_MIC || it.type == AudioDeviceInfo.TYPE_USB_DEVICE }
+                if (inputs.isNotEmpty()) {
+                    count = inputs.size
+                    summary = "$count input audio device(s): ${inputs.first().productName}"
+                }
+            }
+        }
+        if (count == 0 && context.packageManager.hasSystemFeature(PackageManager.FEATURE_MICROPHONE)) {
+            count = 1
+            summary = "1 Primary System Microphone"
+        }
+        _audio.value = _audio.value.copy(
+            hasPermission = perm,
+            hardwareMicCount = count,
+            hardwareMicSummary = summary
+        )
+    }
 
     fun hasRecordPermission(): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -382,18 +444,34 @@ class AudioCaptureEngine(private val context: Context) {
                     val floats = FloatArray(read) { shortBuf[it] / 32768f }
                     var sumSq = 0.0
                     var peak = 0f
-                    for (v in floats) {
+                    var zeroCrossings = 0
+                    for (i in 0 until read) {
+                        val v = floats[i]
                         sumSq += v * v
                         val av = abs(v)
                         if (av > peak) peak = av
+                        if (i > 0 && ((floats[i - 1] >= 0f && v < 0f) || (floats[i - 1] < 0f && v >= 0f))) {
+                            zeroCrossings++
+                        }
                     }
                     val rms = sqrt(sumSq / read).toFloat()
                     val dbFs = (20.0 * log10(max(rms.toDouble(), 1e-5))).toFloat()
+                    val crestDb = (20.0 * log10(max(peak.toDouble() / max(rms.toDouble(), 1e-6), 1.0))).toFloat()
+                    val zcrHz = (zeroCrossings * sampleRateHz) / (2f * read)
+
                     val transient = rms > max(0.03f, prevRms * 2.8f)
                     prevRms = prevRms * 0.8f + rms * 0.2f
 
                     val spec = DspEngine.analyzeSpectrum(floats, sampleRateHz.toFloat(), windowType)
                     _audioSpectrum.value = spec
+
+                    val desc = DspEngine.analyzeAcousticDescriptors(spec)
+                    val dba = (dbFs + desc.aWeightedDeltaDb).coerceIn(-105f, 10f)
+                    val dbc = (dbFs + desc.cWeightedDeltaDb).coerceIn(-105f, 10f)
+                    val octaves = desc.octaveBands.map { (fc, db) ->
+                        val lbl = if (fc >= 1000f) "${(fc / 1000f).toInt()}k" else "${fc.toInt()}"
+                        OctaveBandLevel(fc, lbl, db)
+                    }
 
                     // Downsample spectrum into 64 bins for waterfall display
                     val bins = 64
@@ -414,11 +492,12 @@ class AudioCaptureEngine(private val context: Context) {
                     val tonalRatio = if (spec.rms > 1e-4f) spec.dominantMagnitude / spec.rms else 0f
                     val periodic = tonalRatio > 0.35f && spec.dominantFrequencyHz > 20f
                     val classification = when {
-                        transient -> "Sudden Acoustic Transient"
+                        transient -> "Sudden Acoustic Transient (Crest ${"%.1f".format(crestDb)} dB)"
                         periodic && spec.dominantFrequencyHz < 120f -> "Low-Frequency Rumble / Hum"
-                        periodic && spec.harmonics.isNotEmpty() -> "Periodic Tonal Signal + Harmonics"
+                        periodic && spec.harmonics.isNotEmpty() -> "Periodic Tonal + Harmonics (THD ${"%.1f".format(desc.thdPercent)}%)"
                         periodic -> "Continuous Narrowband Tone"
-                        rms > 0.02f -> "Broadband Acoustic Noise"
+                        rms > 0.02f && desc.spectralFlatness > 0.55f -> "Broadband White/Pink Noise"
+                        rms > 0.02f -> "Broadband Acoustic Field"
                         else -> "Quiet Ambient Floor"
                     }
 
@@ -426,17 +505,27 @@ class AudioCaptureEngine(private val context: Context) {
                     val waveStep = max(1, floats.size / 96)
                     val wave = List(minOf(96, floats.size)) { i -> floats[i * waveStep] }
 
-                    _audio.value = _audio.value.copy(
+                    val updated = _audio.value.copy(
                         rmsAmplitude = rms,
                         peakAmplitude = peak,
                         relativeDbFs = dbFs,
+                        weightedDbaApprox = dba,
+                        weightedDbcApprox = dbc,
+                        crestFactorDb = crestDb,
+                        zeroCrossingRateHz = zcrHz,
+                        spectralFlatness = desc.spectralFlatness,
+                        spectralRollOffHz = desc.spectralRollOffHz,
+                        thdPercent = desc.thdPercent,
                         dominantFrequencyHz = spec.dominantFrequencyHz,
                         harmonicCount = spec.harmonics.size,
                         transientDetected = transient,
                         periodicDetected = periodic,
                         classification = classification,
+                        octaveBands = octaves,
                         waveform = wave
                     )
+                    _audio.value = updated
+                    onAudioFrame?.invoke(updated, floats)
                 }
             }
         }
@@ -451,7 +540,9 @@ class AudioCaptureEngine(private val context: Context) {
             audioRecord?.release()
         }
         audioRecord = null
-        _audio.value = _audio.value.copy(isCapturing = false, classification = "Idle")
+        val stopped = _audio.value.copy(isCapturing = false, classification = "Idle")
+        _audio.value = stopped
+        onAudioFrame?.invoke(stopped, FloatArray(0))
     }
 
     fun startWavRecording(sessionId: Long?): File? {

@@ -1,5 +1,9 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -37,8 +41,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.interpretation.ScientificInterpreter
 import com.example.core.model.EvidenceCategory
@@ -69,9 +75,23 @@ import com.example.ui.theme.TextSecondary
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SensorInventoryScreen(vm: EnvironViewModel) {
+    val context = LocalContext.current
     val sensors by vm.sensors.collectAsStateWithLifecycle()
     val disabledIds by vm.disabledSensorIds.collectAsStateWithLifecycle()
     val cap = remember(sensors) { vm.getCapabilityReport() }
+
+    var hasMicPerm by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+    val micPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasMicPerm = granted
+        vm.sensorManager.discoverSensors()
+        if (granted) vm.startAudioCapture()
+    }
 
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf<SensorCategory?>(null) }
@@ -110,7 +130,8 @@ fun SensorInventoryScreen(vm: EnvironViewModel) {
                         "Proximity".takeIf { cap.hasProximity },
                         "Humidity".takeIf { cap.hasHumidity },
                         "Ambient Temp".takeIf { cap.hasAmbientTemp },
-                        "Step Counter".takeIf { cap.hasStepCounter }
+                        "Step Counter".takeIf { cap.hasStepCounter },
+                        "Microphone (${cap.microphoneCount})".takeIf { cap.hasMicrophone }
                     ).joinToString(", ").ifBlank { "Limited inertial hardware" },
                     style = MaterialTheme.typography.bodySmall,
                     color = NominalGreen
@@ -122,6 +143,7 @@ fun SensorInventoryScreen(vm: EnvironViewModel) {
                         "Ambient Humidity".takeIf { !cap.hasHumidity },
                         "Ambient Thermometer".takeIf { !cap.hasAmbientTemp },
                         "Magnetometer".takeIf { !cap.hasMagnetometer },
+                        "Hardware Microphone".takeIf { !cap.hasMicrophone },
                         "RF Spectrum / Air Quality / Gas / Radiation (require external hardware)"
                     ).joinToString(", "),
                     style = MaterialTheme.typography.bodySmall,
@@ -148,7 +170,13 @@ fun SensorInventoryScreen(vm: EnvironViewModel) {
                     onClick = { selectedCategory = null },
                     label = { Text("All (${sensors.size})") }
                 )
-                listOf(SensorCategory.MOTION, SensorCategory.MAGNETIC, SensorCategory.ENVIRONMENTAL, SensorCategory.OTHER).forEach { cat ->
+                listOf(
+                    SensorCategory.MOTION,
+                    SensorCategory.MAGNETIC,
+                    SensorCategory.ENVIRONMENTAL,
+                    SensorCategory.AUDIO,
+                    SensorCategory.OTHER
+                ).forEach { cat ->
                     FilterChip(
                         selected = selectedCategory == cat,
                         onClick = { selectedCategory = if (selectedCategory == cat) null else cat },
@@ -184,9 +212,11 @@ fun SensorInventoryScreen(vm: EnvironViewModel) {
                     }
                 }
             ) {
+                val isMicSensor = s.permissionRequired == Manifest.permission.RECORD_AUDIO
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("${s.typeName} • ${s.status.label}", style = MonoReadoutSmall, color = TelemetryCyan)
                     Text(
@@ -196,13 +226,30 @@ fun SensorInventoryScreen(vm: EnvironViewModel) {
                     )
                 }
                 if (s.latestValues.isNotEmpty()) {
+                    val valueSummary = if (s.category == SensorCategory.AUDIO && s.latestValues.size >= 3) {
+                        "${"%.1f".format(s.latestValues[0])} dBFS • Peak ${"%.0f".format(s.latestValues[1])} Hz • ${"%.1f".format(s.latestValues[2])} dBA*"
+                    } else {
+                        s.latestValues.joinToString(", ") { "%.3f".format(it) } + " ${s.unit}"
+                    }
                     Text(
-                        text = s.latestValues.joinToString(", ") { "%.3f".format(it) } + " ${s.unit}",
+                        text = valueSummary,
                         style = MonoReadoutMedium,
                         color = TextPrimary
                     )
+                } else if (isMicSensor && !hasMicPerm) {
+                    Spacer(Modifier.height(4.dp))
+                    Button(
+                        onClick = { micPermLauncher.launch(Manifest.permission.RECORD_AUDIO) },
+                        modifier = Modifier.testTag("inventory_grant_mic_button")
+                    ) {
+                        Text("Grant Mic Permission")
+                    }
                 } else {
-                    Text("Awaiting event (${s.reportingMode})", style = MaterialTheme.typography.bodySmall, color = TextMuted)
+                    Text(
+                        text = if (isMicSensor) "Mic Ready — toggle switch to sample live PCM/dBFS" else "Awaiting event (${s.reportingMode})",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextMuted
+                    )
                 }
 
                 if (s.healthIssues.isNotEmpty()) {
@@ -232,6 +279,7 @@ fun SensorInventoryScreen(vm: EnvironViewModel) {
 @Composable
 fun MotionLabScreen(vm: EnvironViewModel) {
     val orientation by vm.orientation.collectAsStateWithLifecycle()
+    val metrology by vm.metrology.collectAsStateWithLifecycle()
     val stepCount by vm.stepCount.collectAsStateWithLifecycle()
     val lastSigMotion by vm.lastSignificantMotionMs.collectAsStateWithLifecycle()
     val freqState by vm.frequencyState.collectAsStateWithLifecycle()
@@ -305,10 +353,48 @@ fun MotionLabScreen(vm: EnvironViewModel) {
                     color = NominalGreen
                 )
                 Text(
-                    "Step Counter: ${stepCount?.toString() ?: "Unavailable on hardware"} | Significant Motion: ${if (lastSigMotion != null) "Triggered" else "Idle"}",
+                    "Step Counter: ${stepCount?.toString() ?: "Unavailable on hardware"} | Cadence: ${"%.0f".format(metrology.stepCadenceSpm)} spm | Significant Motion: ${if (lastSigMotion != null) "Triggered" else "Idle"}",
                     style = MonoReadoutSmall,
                     color = TextSecondary
                 )
+            }
+        }
+
+        item {
+            InstrumentCard(
+                title = "Kinematics Metrology, ISO Vibration & Hardware Biases",
+                evidence = EvidenceCategory.DERIVED,
+                accentColor = MagneticAmber
+            ) {
+                Text(
+                    "Jerk |da/dt|: ${"%.2f".format(metrology.jerkMagMs3)} m/s³ | Peak |a_lin|: ${"%.2f".format(metrology.peakAccelMs2)} m/s²",
+                    style = MonoReadoutSmall,
+                    color = TextPrimary
+                )
+                Text(
+                    "ISO Vibration RMS Velocity: ${"%.2f".format(metrology.vibrationVelocityMmS)} mm/s (${metrology.isoVibrationClass})",
+                    style = MonoReadoutSmall,
+                    color = MagneticAmber
+                )
+                Text(
+                    "Tilt from Vertical: ${"%.1f".format(metrology.tiltFromVerticalDeg)}° | Gravity Deviation Δ|g|: ${"%+.3f".format(metrology.gravityDeviationMs2)} m/s²",
+                    style = MonoReadoutSmall,
+                    color = TelemetryCyan
+                )
+                Text(
+                    "Allan Deviation σ_A: Accel=${"%.4f".format(metrology.accelAllanDeviation)} m/s² | Gyro=${"%.5f".format(metrology.gyroAllanDeviation)} rad/s",
+                    style = MonoReadoutSmall,
+                    color = TextSecondary
+                )
+                metrology.hingeAngleDeg?.let {
+                    Text("Foldable Hinge Angle: ${"%.1f".format(it)}°", style = MonoReadoutSmall, color = NominalGreen)
+                }
+                metrology.hardwareAccelBiasMs2?.let { b ->
+                    Text("Uncalibrated Accel Factory Bias: (${"%.4f".format(b.x)}, ${"%.4f".format(b.y)}, ${"%.4f".format(b.z)}) m/s²", style = MonoReadoutSmall, color = TextMuted)
+                }
+                metrology.hardwareGyroDriftRadS?.let { d ->
+                    Text("Uncalibrated Gyro Drift Estimate: (${"%.5f".format(d.x)}, ${"%.5f".format(d.y)}, ${"%.5f".format(d.z)}) rad/s", style = MonoReadoutSmall, color = TextMuted)
+                }
             }
         }
 
@@ -321,6 +407,7 @@ fun MotionLabScreen(vm: EnvironViewModel) {
 @Composable
 fun MagneticLabScreen(vm: EnvironViewModel) {
     val mag by vm.magnetic.collectAsStateWithLifecycle()
+    val metrology by vm.metrology.collectAsStateWithLifecycle()
     val orientation by vm.orientation.collectAsStateWithLifecycle()
     val isCalibrating by vm.isCalibratingMag.collectAsStateWithLifecycle()
 
@@ -384,6 +471,24 @@ fun MagneticLabScreen(vm: EnvironViewModel) {
                             style = MonoReadoutSmall,
                             color = TextSecondary
                         )
+                        val wmmText = if (mag.expectedEarthFieldUt != null && mag.earthFieldResidualUt != null) {
+                            "WMM Reference: ${"%.1f".format(mag.expectedEarthFieldUt)} µT (Residual ${"%+.1f".format(mag.earthFieldResidualUt)} µT)"
+                        } else {
+                            "WMM Reference: Grant GNSS location for local NOAA geomagnetic comparison"
+                        }
+                        Text(wmmText, style = MonoReadoutSmall, color = NominalGreen)
+                        Text(
+                            text = "Flux Gradient d|B|/dt: ${"%.2f".format(mag.spatialGradientUtPerSec)} µT/s | AC Hum Ratio: ${(mag.acHumRatio * 100f).toInt()}% | σ_A=${"%.3f".format(metrology.magAllanDeviation)} µT",
+                            style = MonoReadoutSmall,
+                            color = TextSecondary
+                        )
+                        mag.systemIronBiasUt?.let { b ->
+                            Text(
+                                text = "System Factory Hard-Iron Bias: (${"%.1f".format(b.x)}, ${"%.1f".format(b.y)}, ${"%.1f".format(b.z)}) µT",
+                                style = MonoReadoutSmall,
+                                color = TextMuted
+                            )
+                        }
                     }
                     CompassVectorDial(
                         headingDeg = orientation.headingDeg,

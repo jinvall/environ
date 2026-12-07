@@ -60,6 +60,7 @@ import com.example.ui.EnvironViewModel
 import com.example.ui.charts.ChartSeries
 import com.example.ui.charts.InstrumentCard
 import com.example.ui.charts.MultiChannelWaveformChart
+import com.example.ui.charts.OctaveBandBarChart
 import com.example.ui.charts.ScientificExplanationBlock
 import com.example.ui.charts.SpectrogramWaterfallChart
 import com.example.ui.charts.SpectrumPlotChart
@@ -103,9 +104,13 @@ fun FrequencyLabScreen(vm: EnvironViewModel) {
                         SignalChannel.ACCEL_Y,
                         SignalChannel.ACCEL_Z,
                         SignalChannel.LINEAR_ACCEL_MAG,
+                        SignalChannel.JERK_MAG,
                         SignalChannel.GYRO_MAG,
                         SignalChannel.MAG_TOTAL,
-                        SignalChannel.LUX
+                        SignalChannel.PRESSURE,
+                        SignalChannel.LUX,
+                        SignalChannel.MICROPHONE_DBFS,
+                        SignalChannel.MICROPHONE_PCM
                     ).forEach { ch ->
                         FilterChip(
                             selected = freqState.selectedChannel == ch,
@@ -352,11 +357,43 @@ fun AudioLabScreen(vm: EnvironViewModel) {
                         color = AcousticViolet
                     )
                     Text(
+                        text = "Weighted: ${"%.1f".format(audio.weightedDbaApprox)} dBA* / ${"%.1f".format(audio.weightedDbcApprox)} dBC* | Crest Factor: ${"%.1f".format(audio.crestFactorDb)} dB",
+                        style = MonoReadoutSmall,
+                        color = TelemetryCyan
+                    )
+                    Text(
+                        text = "ZCR: ${"%.0f".format(audio.zeroCrossingRateHz)} Hz | Flatness: ${"%.2f".format(audio.spectralFlatness)} | Roll-off: ${"%.0f".format(audio.spectralRollOffHz)} Hz | THD: ${"%.1f".format(audio.thdPercent)}%",
+                        style = MonoReadoutSmall,
+                        color = TextPrimary
+                    )
+                    Text(
                         text = "Classification: ${audio.classification} | Harmonics: ${audio.harmonicCount} | Fs: ${audio.sampleRateHz} Hz",
                         style = MonoReadoutSmall,
                         color = TextSecondary
                     )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Mic Hardware (${audio.hardwareMicCount}): ${audio.hardwareMicSummary}",
+                        style = MonoReadoutSmall,
+                        color = TextMuted
+                    )
                 }
+            }
+        }
+
+        item {
+            InstrumentCard(
+                title = "ISO 9-Band Octave Energy Analyzer (31.5 Hz – 8 kHz)",
+                evidence = if (audio.isCapturing) EvidenceCategory.DERIVED else EvidenceCategory.UNKNOWN,
+                accentColor = AcousticViolet
+            ) {
+                OctaveBandBarChart(bands = audio.octaveBands, accentColor = AcousticViolet)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Note: dBA*/dBC* and octave band levels are uncalibrated digital dBFS-referenced estimates unless calibrated against a Class 1/2 SPL reference.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextMuted
+                )
             }
         }
 

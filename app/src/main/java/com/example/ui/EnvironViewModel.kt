@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.core.ai.AiResponseChunk
 import com.example.core.ai.ScientificAiService
 import com.example.core.ai.ScientificContextSnapshot
+import com.example.core.analytics.AnalyticsEngine
 import com.example.core.anomaly.AnomalyDetector
 import com.example.core.correlation.CorrelationEngine
 import com.example.core.database.AudioClipEntity
@@ -21,7 +22,9 @@ import com.example.core.export.SessionExporter
 import com.example.core.hardware.ExternalHardwareRegistry
 import com.example.core.interpretation.ScientificInterpreter
 import com.example.core.math.Quat
+import com.example.core.model.AdvancedSensorMetrology
 import com.example.core.model.AiAnalysisMessage
+import com.example.core.model.AnalyticsSnapshot
 import com.example.core.model.AnomalyRecord
 import com.example.core.model.AnomalySeverity
 import com.example.core.model.AudioMetrics
@@ -74,6 +77,7 @@ import kotlin.math.abs
 enum class EnvironSection(val route: String, val title: String) {
     OVERVIEW("overview", "Overview"),
     SPATIAL("spatial", "Spatial 3D"),
+    ANALYTICS("analytics", "Analytics Suite"),
     INVENTORY("inventory", "Sensor Inventory"),
     MOTION("motion", "Motion Lab"),
     MAGNETIC("magnetic", "Magnetic Lab"),
@@ -133,6 +137,7 @@ class EnvironViewModel(application: Application) : AndroidViewModel(application)
     val orientation: StateFlow<OrientationState> = sensorManager.orientation
     val magnetic: StateFlow<MagneticMetrics> = sensorManager.magnetic
     val environment: StateFlow<EnvironmentMetrics> = sensorManager.environment
+    val metrology: StateFlow<AdvancedSensorMetrology> = sensorManager.metrology
     val position: StateFlow<PositionMetrics> = locationManager.position
     val telemetry: StateFlow<TelemetryMetrics> = telemetryMonitor.telemetry
     val audio: StateFlow<AudioMetrics> = audioEngine.audio
@@ -173,6 +178,15 @@ class EnvironViewModel(application: Application) : AndroidViewModel(application)
     private val _frequencyState = MutableStateFlow(FrequencyLabState())
     val frequencyState: StateFlow<FrequencyLabState> = _frequencyState.asStateFlow()
 
+    private val _analyticsSnapshot = MutableStateFlow(AnalyticsSnapshot())
+    val analyticsSnapshot: StateFlow<AnalyticsSnapshot> = _analyticsSnapshot.asStateFlow()
+
+    private val _selectedAnalyticsChannel = MutableStateFlow(SignalChannel.ACCEL_MAG)
+    val selectedAnalyticsChannel: StateFlow<SignalChannel> = _selectedAnalyticsChannel.asStateFlow()
+
+    private val _coherencePair = MutableStateFlow(SignalChannel.ACCEL_MAG to SignalChannel.MAG_TOTAL)
+    val coherencePair: StateFlow<Pair<SignalChannel, SignalChannel>> = _coherencePair.asStateFlow()
+
     private val _latestNarrative = MutableStateFlow<NarrativeItem?>(null)
     val latestNarrative: StateFlow<NarrativeItem?> = _latestNarrative.asStateFlow()
 
@@ -205,8 +219,11 @@ class EnvironViewModel(application: Application) : AndroidViewModel(application)
     private var weatherJob: Job? = null
 
     init {
-        locationManager.onDeclinationUpdated = { dec ->
-            sensorManager.setMagneticDeclination(dec)
+        locationManager.onGeomagneticReferenceUpdated = { dec, fieldUt, inc ->
+            sensorManager.setGeomagneticReference(dec, fieldUt, inc)
+        }
+        audioEngine.onAudioFrame = { aud, pcm ->
+            sensorManager.pushAudioTelemetry(aud, pcm)
         }
         viewModelScope.launch {
             repository.ensureBuiltInProfiles()
@@ -294,9 +311,10 @@ class EnvironViewModel(application: Application) : AndroidViewModel(application)
                         spectrogram = freqSpectrogramFrames.toList()
                     )
 
-                    // 2. Anomaly Detection across active channels (every ~800ms)
+                    // 2. Anomaly Detection & Complete Analytics Suite update (every ~800ms)
                     if (tick % 2 == 0) {
                         runAnomalyAndCorrelationChecks(now, spec, cfg)
+                        refreshAnalyticsSnapshot(now)
                     }
 
                     // 3. Batch record to active session (if recording & not paused)
@@ -414,6 +432,26 @@ class EnvironViewModel(application: Application) : AndroidViewModel(application)
                 minSigmaFloor = 12f,
                 plausibleCauses = listOf("Light source switched on/off", "Shadow passing over optical sensor", "Device tilted toward window or luminaire"),
                 followUp = "Check Proximity sensor and Environment Lab for coincident optical transitions."
+            )?.let { detected.add(it) }
+        }
+
+        val audVal = audio.value
+        if (audVal.isCapturing) {
+            anomalyDetector.evaluateScalar(
+                sensorKey = "mic_dbfs",
+                sensorName = "Acoustic Microphone Level",
+                category = SensorCategory.AUDIO,
+                value = audVal.relativeDbFs,
+                unit = "dBFS",
+                timestampMs = now,
+                sessionId = sessId,
+                minSigmaFloor = 3.5f,
+                plausibleCauses = listOf(
+                    "Sudden acoustic impulse or voice/percussive event",
+                    "Mechanical fan, motor, or HVAC onset",
+                    "Wind turbulence across microphone port"
+                ),
+                followUp = "Inspect Audio Lab spectrogram & Analytics Suite acoustic-vibration coherence."
             )?.let { detected.add(it) }
         }
 
@@ -557,12 +595,111 @@ class EnvironViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun toggleSensorEnabled(sensorId: String) {
+        if (sensorId.startsWith("mic_")) {
+            if (audio.value.isCapturing) {
+                stopAudioCapture()
+            } else if (audioEngine.hasRecordPermission()) {
+                startAudioCapture()
+            } else {
+                _statusBanner.value = "Grant microphone permission in Audio Lab or Inventory to activate mic sensor."
+            }
+            return
+        }
         val next = _disabledSensorIds.value.toMutableSet()
         if (sensorId in next) next.remove(sensorId) else next.add(sensorId)
         _disabledSensorIds.value = next
         val cfg = settings.value
         if (_isObserving.value) {
             sensorManager.startAcquisition(cfg.samplingMode, cfg.customDelayMs, cfg.fusionAlgorithm, next)
+        }
+    }
+
+    fun setAnalyticsChannel(channel: SignalChannel) {
+        _selectedAnalyticsChannel.value = channel
+        refreshAnalyticsSnapshot(System.currentTimeMillis())
+    }
+
+    fun setCoherencePair(channelA: SignalChannel, channelB: SignalChannel) {
+        _coherencePair.value = channelA to channelB
+        refreshAnalyticsSnapshot(System.currentTimeMillis())
+    }
+
+    private fun refreshAnalyticsSnapshot(nowMs: Long) {
+        val candidateChannels = listOf(
+            SignalChannel.ACCEL_MAG,
+            SignalChannel.LINEAR_ACCEL_MAG,
+            SignalChannel.JERK_MAG,
+            SignalChannel.GYRO_MAG,
+            SignalChannel.MAG_TOTAL,
+            SignalChannel.PRESSURE,
+            SignalChannel.LUX,
+            SignalChannel.MICROPHONE_DBFS
+        )
+        val statsList = candidateChannels.mapNotNull { ch ->
+            val buf = sensorManager.getChannelSamples(ch, 256)
+            if (buf.size < 6) null else {
+                AnalyticsEngine.computeChannelStats(
+                    channelKey = ch.name,
+                    label = ch.label,
+                    unit = ch.unit,
+                    samples = buf,
+                    sampleRateHz = sensorManager.getChannelRateHz(ch)
+                )
+            }
+        }
+        val matrixInputs = listOf(
+            SignalChannel.ACCEL_MAG,
+            SignalChannel.LINEAR_ACCEL_MAG,
+            SignalChannel.GYRO_MAG,
+            SignalChannel.MAG_TOTAL,
+            SignalChannel.LUX,
+            SignalChannel.PRESSURE,
+            SignalChannel.MICROPHONE_DBFS
+        ).mapNotNull { ch ->
+            val buf = sensorManager.getChannelSamples(ch, 96)
+            if (buf.size >= 8) ch.label.substringBefore(" ") to buf else null
+        }
+        val matrix = AnalyticsEngine.computeCorrelationMatrix(matrixInputs)
+
+        val selCh = _selectedAnalyticsChannel.value
+        val histSamples = sensorManager.getChannelSamples(selCh, 256)
+        val histogram = AnalyticsEngine.computeHistogram(histSamples, 16)
+
+        val (chA, chB) = _coherencePair.value
+        val sampA = sensorManager.getChannelSamples(chA, 128)
+        val sampB = sensorManager.getChannelSamples(chB, 128)
+        val pairwise = AnalyticsEngine.computePairwiseCoherence(
+            labelA = chA.label,
+            labelB = chB.label,
+            samplesA = sampA,
+            samplesB = sampB,
+            sampleRateHz = sensorManager.getChannelRateHz(chA)
+        )
+
+        val aud = audio.value
+        val mag = magnetic.value
+        _analyticsSnapshot.value = AnalyticsEngine.buildAnalyticsSnapshot(
+            timestampMs = nowMs,
+            stats = statsList,
+            matrix = matrix,
+            histogram = histogram,
+            pairwise = pairwise,
+            vibrationMmS = metrology.value.vibrationVelocityMmS,
+            acousticDbA = if (aud.isCapturing) aud.weightedDbaApprox else null,
+            geomagneticResidualUt = mag.earthFieldResidualUt
+        )
+    }
+
+    fun exportAnalyticsSnapshot() {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                exporter.exportAnalyticsCsv(_analyticsSnapshot.value)
+            }.onSuccess { res ->
+                _lastExportResult.value = res
+                _statusBanner.value = "Exported Analytics CSV: ${res.file.name} (${res.byteCount} B)"
+            }.onFailure { err ->
+                _statusBanner.value = "Analytics export failed: ${err.localizedMessage}"
+            }
         }
     }
 
@@ -672,7 +809,9 @@ class EnvironViewModel(application: Application) : AndroidViewModel(application)
 
     // --- Audio Controls ---
     fun startAudioCapture() {
+        audioEngine.refreshHardwareMicSummary()
         audioEngine.startCapture(viewModelScope, settings.value.audioSampleRateHz, settings.value.fftWindow)
+        sensorManager.discoverSensors()
     }
 
     fun stopAudioCapture() = audioEngine.stopCapture()

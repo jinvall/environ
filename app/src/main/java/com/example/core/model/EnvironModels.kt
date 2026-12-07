@@ -257,6 +257,11 @@ data class MagneticMetrics(
     val verticalUt: Float = 0f,
     val inclinationDeg: Float = 0f,
     val declinationDeg: Float? = null,
+    val expectedEarthFieldUt: Float? = null,
+    val expectedInclinationDeg: Float? = null,
+    val earthFieldResidualUt: Float? = null,
+    val acHumRatio: Float = 0f,
+    val spatialGradientUtPerSec: Float = 0f,
     val baselineUt: Float = 48.0f,
     val shortTermDeltaUt: Float = 0f,
     val longTermDeltaUt: Float = 0f,
@@ -265,6 +270,7 @@ data class MagneticMetrics(
     val calibrationQuality: String = "Uncalibrated",
     val calibrationCoverage: Float = 0f,
     val hardIronOffsetUt: Vec3 = Vec3.ZERO,
+    val systemIronBiasUt: Vec3? = null,
     val isCalibratedApplied: Boolean = false,
     val available: Boolean = false
 )
@@ -274,11 +280,15 @@ data class EnvironmentMetrics(
     val pressureTrendHpaPerHour: Float? = null,
     val pressureTrendLabel: String = "Insufficient baseline",
     val barometricAltitudeM: Float? = null,
+    val variometerMs: Float? = null,
+    val isaAirDensityKgM3: Float? = null,
     val illuminanceLux: Float? = null,
     val luxVariance: Float = 0f,
+    val luxFlickerModulationPct: Float = 0f,
     val proximityCm: Float? = null,
     val relativeHumidityPct: Float? = null,
     val ambientTempC: Float? = null,
+    val dewPointC: Float? = null,
     val batteryTempC: Float? = null,
     val thermalStatusLabel: String = "Nominal",
     val externalWeatherSummary: String? = null,
@@ -300,6 +310,9 @@ data class PositionMetrics(
     val visibleSatellites: Int = 0,
     val usedSatellites: Int = 0,
     val meanCn0DbHz: Float = 0f,
+    val maxCn0DbHz: Float = 0f,
+    val minCn0DbHz: Float = 0f,
+    val constellationCounts: Map<String, Int> = emptyMap(),
     val confidenceLabel: String = "Unknown",
     val deadReckoningDeltaM: Vec3 = Vec3.ZERO,
     val lastFixMs: Long? = null
@@ -324,20 +337,37 @@ data class TelemetryMetrics(
     val cpuThermalZonesC: List<Pair<String, Float>> = emptyList()
 )
 
+data class OctaveBandLevel(
+    val centerHz: Float,
+    val label: String,
+    val levelDb: Float
+)
+
 data class AudioMetrics(
     val hasPermission: Boolean = false,
     val isCapturing: Boolean = false,
+    val isEnabledInInventory: Boolean = true,
     val isRecordingWav: Boolean = false,
     val activeRecordingPath: String? = null,
     val sampleRateHz: Int = 44100,
+    val hardwareMicCount: Int = 0,
+    val hardwareMicSummary: String = "Checking audio hardware...",
     val rmsAmplitude: Float = 0f,
     val peakAmplitude: Float = 0f,
     val relativeDbFs: Float = -96f,
+    val weightedDbaApprox: Float = -96f,
+    val weightedDbcApprox: Float = -96f,
+    val crestFactorDb: Float = 0f,
+    val zeroCrossingRateHz: Float = 0f,
+    val spectralFlatness: Float = 0f,
+    val spectralRollOffHz: Float = 0f,
+    val thdPercent: Float = 0f,
     val dominantFrequencyHz: Float = 0f,
     val harmonicCount: Int = 0,
     val transientDetected: Boolean = false,
     val periodicDetected: Boolean = false,
     val classification: String = "Idle",
+    val octaveBands: List<OctaveBandLevel> = emptyList(),
     val waveform: List<Float> = emptyList(),
     val savedClips: List<SavedAudioClip> = emptyList()
 )
@@ -366,6 +396,90 @@ data class OpticalMetrics(
     val motionScore: Float = 0f,
     val flickerWarning: String = "Standard camera rolling shutter & auto-exposure limit flicker accuracy.",
     val frameHistoryLuma: List<Float> = emptyList()
+)
+
+data class AdvancedSensorMetrology(
+    val jerkMagMs3: Float = 0f,
+    val peakAccelMs2: Float = 0f,
+    val vibrationVelocityMmS: Float = 0f,
+    val isoVibrationClass: String = "Calm (<0.7 mm/s)",
+    val rotationalEnergyProxy: Float = 0f,
+    val stepCadenceSpm: Float = 0f,
+    val tiltFromVerticalDeg: Float = 0f,
+    val gravityDeviationMs2: Float = 0f,
+    val hardwareGyroDriftRadS: Vec3? = null,
+    val hardwareAccelBiasMs2: Vec3? = null,
+    val accelAllanDeviation: Float = 0f,
+    val gyroAllanDeviation: Float = 0f,
+    val magAllanDeviation: Float = 0f,
+    val hingeAngleDeg: Float? = null
+)
+
+data class ChannelDescriptiveStats(
+    val channelKey: String,
+    val label: String,
+    val unit: String,
+    val sampleCount: Int,
+    val sampleRateHz: Float,
+    val min: Float,
+    val max: Float,
+    val mean: Float,
+    val median: Float,
+    val p5: Float,
+    val p95: Float,
+    val iqr: Float,
+    val stdDev: Float,
+    val mad: Float,
+    val skewness: Float,
+    val excessKurtosis: Float,
+    val crestFactor: Float,
+    val peakToPeak: Float,
+    val snrDb: Float,
+    val allanDeviation: Float,
+    val linearDriftPerSec: Float,
+    val stationarityScore: Float,
+    val distributionShape: String
+)
+
+data class CorrelationMatrixData(
+    val labels: List<String>,
+    val matrix: List<List<Float>>
+)
+
+data class PairwiseCoherenceResult(
+    val channelALabel: String,
+    val channelBLabel: String,
+    val pearsonR: Float,
+    val rSquared: Float,
+    val slope: Float,
+    val intercept: Float,
+    val peakCrossCorr: Float,
+    val bestLagSamples: Int,
+    val lagCorrelations: List<Pair<Int, Float>>,
+    val scatterPoints: List<Pair<Float, Float>>,
+    val coherenceFrequenciesHz: List<Float>,
+    val coherenceValues: List<Float>,
+    val peakCoherenceFreqHz: Float?,
+    val peakCoherenceValue: Float
+)
+
+data class HistogramBin(
+    val startVal: Float,
+    val endVal: Float,
+    val count: Int,
+    val fraction: Float
+)
+
+data class AnalyticsSnapshot(
+    val generatedAtMs: Long = 0L,
+    val channelStats: List<ChannelDescriptiveStats> = emptyList(),
+    val correlationMatrix: CorrelationMatrixData = CorrelationMatrixData(emptyList(), emptyList()),
+    val selectedHistogram: List<HistogramBin> = emptyList(),
+    val pairwiseCoherence: PairwiseCoherenceResult? = null,
+    val stationarityIndexPct: Float = 100f,
+    val vibrationSeverityMmS: Float = 0f,
+    val acousticComfortDbA: Float? = null,
+    val geomagneticAnomalyScore: Float? = null
 )
 
 data class ExternalDeviceDescriptor(
