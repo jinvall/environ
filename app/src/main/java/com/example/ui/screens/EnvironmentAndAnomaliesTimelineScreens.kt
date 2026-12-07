@@ -50,6 +50,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -61,15 +62,13 @@ import com.example.core.model.EvidenceCategory
 import com.example.core.sensor.SignalChannel
 import com.example.ui.EnvironViewModel
 import com.example.ui.charts.ChartSeries
-import com.example.ui.charts.EvidenceBadge
+import com.example.ui.charts.FixedMetricRow
 import com.example.ui.charts.InstrumentCard
 import com.example.ui.charts.MultiChannelWaveformChart
 import com.example.ui.charts.ScientificExplanationBlock
 import com.example.ui.charts.SeverityBadge
 import com.example.ui.theme.AlertCoral
 import com.example.ui.theme.MagneticAmber
-import com.example.ui.theme.MonoReadoutLarge
-import com.example.ui.theme.MonoReadoutMedium
 import com.example.ui.theme.MonoReadoutSmall
 import com.example.ui.theme.NominalGreen
 import com.example.ui.theme.TelemetryCyan
@@ -81,6 +80,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.concurrent.Executors
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EnvironmentLabScreen(vm: EnvironViewModel) {
     val context = LocalContext.current
@@ -153,7 +153,14 @@ fun EnvironmentLabScreen(vm: EnvironViewModel) {
                     Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.CameraAlt, contentDescription = "Camera active", tint = TelemetryCyan)
                         Spacer(Modifier.width(8.dp))
-                        Text("CAMERA OPTICAL ANALYSIS ACTIVE (Frames analyzed in-memory, not saved)", style = MonoReadoutSmall, color = TelemetryCyan)
+                        Text(
+                            text = "CAMERA OPTICAL ACTIVE (In-memory only)",
+                            style = MonoReadoutSmall,
+                            color = TelemetryCyan,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
@@ -165,40 +172,60 @@ fun EnvironmentLabScreen(vm: EnvironViewModel) {
                 evidence = EvidenceCategory.MEASURED,
                 accentColor = NominalGreen
             ) {
-                Text(
-                    "Barometric Pressure: " + (env.pressureHpa?.let { "${"%.2f".format(it)} hPa" } ?: "No barometer hardware"),
-                    style = MonoReadoutMedium,
-                    color = TextPrimary
+                FixedMetricRow(
+                    label = "Barometric Pressure",
+                    value = env.pressureHpa?.let { "${"%.2f".format(it)} hPa" } ?: "No barometer",
+                    valueColor = TextPrimary
                 )
-                env.barometricAltitudeM?.let {
-                    val varioText = env.variometerMs?.let { v -> " | Vario: ${"%+.2f".format(v)} m/s" } ?: ""
-                    val rhoText = env.isaAirDensityKgM3?.let { r -> " | ρ_air: ${"%.3f".format(r)} kg/m³" } ?: ""
-                    Text("ISA Pressure Altitude: ${"%.1f".format(it)} m$varioText$rhoText", style = MonoReadoutSmall, color = TelemetryCyan)
-                    Text("Barometric Trend: ${env.pressureTrendLabel}", style = MonoReadoutSmall, color = TextSecondary)
-                }
-                Text(
-                    "Ambient Light: " + (env.illuminanceLux?.let {
-                        "${"%.1f".format(it)} lx (var ${"%.1f".format(env.luxVariance)}, flicker mod ${"%.1f".format(env.luxFlickerModulationPct)}%)"
-                    } ?: "Unavailable"),
-                    style = MonoReadoutSmall,
-                    color = TextPrimary
+                FixedMetricRow(
+                    label = "ISA Pressure Altitude",
+                    value = env.barometricAltitudeM?.let { "${"%.1f".format(it)} m" } ?: "--",
+                    valueColor = TelemetryCyan
                 )
-                Text(
-                    "Proximity: " + (env.proximityCm?.let { "${"%.1f".format(it)} cm" } ?: "Unavailable") +
-                        " | Relative Humidity: " + (env.relativeHumidityPct?.let { "${"%.1f".format(it)}%" } ?: "Unavailable"),
-                    style = MonoReadoutSmall,
-                    color = TextSecondary
+                FixedMetricRow(
+                    label = "Variometer / Air Density",
+                    value = if (env.variometerMs != null || env.isaAirDensityKgM3 != null) {
+                        "${env.variometerMs?.let { "%+.2f m/s".format(it) } ?: "--"} • ${env.isaAirDensityKgM3?.let { "%.3f kg/m³".format(it) } ?: "--"}"
+                    } else {
+                        "--"
+                    },
+                    valueColor = TelemetryCyan
                 )
-                val dewText = env.dewPointC?.let { " | Magnus Dew Point: ${"%.1f".format(it)} °C" } ?: ""
-                Text(
-                    "Ambient Air Temperature: " + (env.ambientTempC?.let { "${"%.1f".format(it)} °C$dewText" } ?: "Not present on phone"),
-                    style = MonoReadoutSmall,
-                    color = if (env.ambientTempC != null) NominalGreen else TextMuted
+                FixedMetricRow(
+                    label = "Barometric Trend",
+                    value = env.pressureTrendLabel,
+                    valueColor = TextSecondary
                 )
-                env.externalWeatherSummary?.let {
-                    Spacer(Modifier.height(4.dp))
-                    Text(it, style = MonoReadoutSmall, color = MagneticAmber)
-                }
+                FixedMetricRow(
+                    label = "Ambient Light",
+                    value = env.illuminanceLux?.let { "${"%.1f".format(it)} lx" } ?: "Unavailable",
+                    valueColor = TextPrimary
+                )
+                FixedMetricRow(
+                    label = "Lux Variance / Flicker",
+                    value = if (env.illuminanceLux != null) "${"%.1f".format(env.luxVariance)} / ${"%.1f".format(env.luxFlickerModulationPct)}%" else "--",
+                    valueColor = TextSecondary
+                )
+                FixedMetricRow(
+                    label = "Proximity / Humidity",
+                    value = "${env.proximityCm?.let { "%.1f cm".format(it) } ?: "--"} / ${env.relativeHumidityPct?.let { "%.1f%%".format(it) } ?: "--"}",
+                    valueColor = TextSecondary
+                )
+                FixedMetricRow(
+                    label = "Ambient Air Temp",
+                    value = env.ambientTempC?.let { "${"%.1f".format(it)} °C" } ?: "Not on phone",
+                    valueColor = if (env.ambientTempC != null) NominalGreen else TextMuted
+                )
+                FixedMetricRow(
+                    label = "Magnus Dew Point",
+                    value = env.dewPointC?.let { "${"%.1f".format(it)} °C" } ?: "--",
+                    valueColor = TextSecondary
+                )
+                FixedMetricRow(
+                    label = "External Reference",
+                    value = env.externalWeatherSummary ?: "None",
+                    valueColor = MagneticAmber
+                )
             }
         }
 
@@ -222,32 +249,48 @@ fun EnvironmentLabScreen(vm: EnvironViewModel) {
 
         item {
             InstrumentCard(
-                title = "Internal Device & Network Telemetry (Not Ambient)",
+                title = "Internal Device & Network Telemetry",
                 evidence = EvidenceCategory.MEASURED,
                 accentColor = MagneticAmber
             ) {
-                Text(
-                    "Battery: ${tel.batteryPct}% (${tel.batteryVoltageMv} mV, ${tel.batteryCurrentUa / 1000} mA) | Internal Battery Temp: ${"%.1f".format(tel.batteryTempC)} °C",
-                    style = MonoReadoutSmall,
-                    color = MagneticAmber
+                FixedMetricRow(
+                    label = "Battery Level / Voltage",
+                    value = "${tel.batteryPct}% (${tel.batteryVoltageMv} mV)",
+                    valueColor = MagneticAmber
                 )
-                Text(
-                    "Thermal Status: ${tel.thermalStatusLabel} | Memory: ${tel.memoryUsedMb}/${tel.memoryTotalMb} MB",
-                    style = MonoReadoutSmall,
-                    color = TextSecondary
+                FixedMetricRow(
+                    label = "Battery Current / Temp",
+                    value = "${tel.batteryCurrentUa / 1000} mA / ${"%.1f".format(tel.batteryTempC)} °C",
+                    valueColor = MagneticAmber
                 )
-                if (tel.cpuThermalZonesC.isNotEmpty()) {
-                    Text(
-                        "Thermal Zones: ${tel.cpuThermalZonesC.joinToString(" | ") { "${it.first}=${"%.1f".format(it.second)}°C" }}",
-                        style = MonoReadoutSmall,
-                        color = TextMuted
-                    )
-                }
-                Text(
-                    "Network: ${tel.networkTransport}" +
-                        (tel.wifiRssiDbm?.let { " | Wi-Fi RSSI $it dBm (${tel.wifiFreqMhz ?: 0} MHz, ${tel.wifiLinkSpeedMbps ?: 0} Mbps)" } ?: ""),
-                    style = MonoReadoutSmall,
-                    color = TelemetryCyan
+                FixedMetricRow(
+                    label = "Thermal Status",
+                    value = tel.thermalStatusLabel,
+                    valueColor = TextSecondary
+                )
+                FixedMetricRow(
+                    label = "Device Memory",
+                    value = "${tel.memoryUsedMb} / ${tel.memoryTotalMb} MB",
+                    valueColor = TextSecondary
+                )
+                FixedMetricRow(
+                    label = "Thermal Zones",
+                    value = if (tel.cpuThermalZonesC.isNotEmpty()) {
+                        tel.cpuThermalZonesC.take(2).joinToString(" ") { "${it.first}=${"%.1f".format(it.second)}°C" }
+                    } else {
+                        "Not exposed"
+                    },
+                    valueColor = TextMuted
+                )
+                FixedMetricRow(
+                    label = "Network Transport",
+                    value = tel.networkTransport,
+                    valueColor = TelemetryCyan
+                )
+                FixedMetricRow(
+                    label = "Wi-Fi RSSI / Link",
+                    value = tel.wifiRssiDbm?.let { "$it dBm (${tel.wifiFreqMhz ?: 0} MHz)" } ?: "N/A",
+                    valueColor = TelemetryCyan
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
@@ -275,38 +318,50 @@ fun EnvironmentLabScreen(vm: EnvironViewModel) {
                     ) {
                         Icon(Icons.Default.LocationOn, contentDescription = null)
                         Spacer(Modifier.width(6.dp))
-                        Text("Enable Positioning")
+                        Text("Enable Positioning", maxLines = 1, softWrap = false)
                     }
                 } else {
-                    Text("Source: ${pos.sourceType} | Confidence: ${pos.confidenceLabel}", style = MonoReadoutSmall, color = TelemetryCyan)
-                    if (pos.latitude != null && pos.longitude != null) {
-                        Text(
-                            "Lat ${"%.5f".format(pos.latitude)}, Lon ${"%.5f".format(pos.longitude)} | Alt ${pos.altitudeM?.let { "${"%.1f".format(it)} m" } ?: "--"}",
-                            style = MonoReadoutSmall,
-                            color = TextPrimary
-                        )
-                    } else {
-                        Text("Waiting for location fix...", style = MaterialTheme.typography.bodySmall, color = TextMuted)
-                    }
-                    Text(
-                        "Satellites: ${pos.usedSatellites}/${pos.visibleSatellites} used | C/N₀ mean ${"%.1f".format(pos.meanCn0DbHz)} (min ${"%.1f".format(pos.minCn0DbHz)}, max ${"%.1f".format(pos.maxCn0DbHz)}) dB-Hz",
-                        style = MonoReadoutSmall,
-                        color = TextSecondary
+                    FixedMetricRow("Source / Confidence", "${pos.sourceType} (${pos.confidenceLabel})", TelemetryCyan)
+                    FixedMetricRow(
+                        label = "Coordinates",
+                        value = if (pos.latitude != null && pos.longitude != null) {
+                            "${"%.4f".format(pos.latitude)}, ${"%.4f".format(pos.longitude)}"
+                        } else {
+                            "Waiting for fix"
+                        },
+                        valueColor = if (pos.latitude != null) TextPrimary else TextMuted
                     )
-                    if (pos.constellationCounts.isNotEmpty()) {
-                        Text(
-                            "Constellations: ${pos.constellationCounts.entries.joinToString(" | ") { "${it.key}:${it.value}" }}",
-                            style = MonoReadoutSmall,
-                            color = NominalGreen
-                        )
-                    }
+                    FixedMetricRow(
+                        label = "GNSS Altitude",
+                        value = pos.altitudeM?.let { "${"%.1f".format(it)} m" } ?: "--",
+                        valueColor = TextPrimary
+                    )
+                    FixedMetricRow(
+                        label = "Satellites (Used/Visible)",
+                        value = "${pos.usedSatellites} / ${pos.visibleSatellites}",
+                        valueColor = TextSecondary
+                    )
+                    FixedMetricRow(
+                        label = "C/N₀ (Mean / Min–Max)",
+                        value = "${"%.1f".format(pos.meanCn0DbHz)} (${"%.0f".format(pos.minCn0DbHz)}–${"%.0f".format(pos.maxCn0DbHz)}) dB-Hz",
+                        valueColor = TextSecondary
+                    )
+                    FixedMetricRow(
+                        label = "Constellations",
+                        value = if (pos.constellationCounts.isNotEmpty()) {
+                            pos.constellationCounts.entries.joinToString(" ") { "${it.key}:${it.value}" }
+                        } else {
+                            "Pending"
+                        },
+                        valueColor = NominalGreen
+                    )
                 }
             }
         }
 
         item {
             InstrumentCard(
-                title = "Optional Camera Optical & Luminance Analysis",
+                title = "Camera Optical & Luminance Analysis",
                 evidence = if (optical.isActive) EvidenceCategory.DERIVED else EvidenceCategory.UNKNOWN,
                 accentColor = TelemetryCyan
             ) {
@@ -317,7 +372,7 @@ fun EnvironmentLabScreen(vm: EnvironViewModel) {
                     ) {
                         Icon(Icons.Default.CameraAlt, contentDescription = null)
                         Spacer(Modifier.width(6.dp))
-                        Text("Enable Camera Optical Lab")
+                        Text("Enable Camera Optical Lab", maxLines = 1, softWrap = false)
                     }
                 } else {
                     Button(
@@ -325,21 +380,31 @@ fun EnvironmentLabScreen(vm: EnvironViewModel) {
                         colors = ButtonDefaults.buttonColors(containerColor = if (opticalEnabled) AlertCoral else TelemetryCyan),
                         modifier = Modifier.testTag("toggle_optical_button")
                     ) {
-                        Text(if (opticalEnabled) "Stop Optical Sampling" else "Start Optical Sampling")
+                        Text(if (opticalEnabled) "Stop Optical Sampling" else "Start Optical Sampling", maxLines = 1, softWrap = false)
                     }
                 }
-                if (optical.isActive) {
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        "Luma: ${"%.1f".format(optical.meanLuma)} / 255 | Est. CCT: ${optical.estimatedCctKelvin?.let { "${it.toInt()} K" } ?: "--"} | Motion: ${(optical.motionScore * 100).toInt()}%",
-                        style = MonoReadoutSmall,
-                        color = TextPrimary
-                    )
-                    Text(optical.flickerWarning, style = MaterialTheme.typography.bodySmall, color = MagneticAmber)
-                } else {
-                    Spacer(Modifier.height(4.dp))
-                    Text("Standard RGB camera analysis is NOT thermal imaging.", style = MaterialTheme.typography.bodySmall, color = TextMuted)
-                }
+                Spacer(Modifier.height(6.dp))
+                FixedMetricRow(
+                    label = "Mean Luminance",
+                    value = if (optical.isActive) "${"%.1f".format(optical.meanLuma)} / 255" else "--",
+                    valueColor = TextPrimary
+                )
+                FixedMetricRow(
+                    label = "Est. CCT / Motion",
+                    value = if (optical.isActive) {
+                        "${optical.estimatedCctKelvin?.let { "${it.toInt()} K" } ?: "--"} / ${(optical.motionScore * 100).toInt()}%"
+                    } else {
+                        "--"
+                    },
+                    valueColor = TelemetryCyan
+                )
+                Text(
+                    text = if (optical.isActive) optical.flickerWarning else "Standard RGB camera analysis is NOT thermal imaging.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (optical.isActive) MagneticAmber else TextMuted,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
 
@@ -376,7 +441,7 @@ fun AnomaliesScreen(vm: EnvironViewModel) {
     ) {
         item {
             InstrumentCard(
-                title = "Environmental Profiles & Dynamic Baselines",
+                title = "Environmental Profiles & Baselines",
                 evidence = EvidenceCategory.DERIVED,
                 accentColor = TelemetryCyan
             ) {
@@ -385,7 +450,7 @@ fun AnomaliesScreen(vm: EnvironViewModel) {
                         FilterChip(
                             selected = settings.activeProfileName == p.name,
                             onClick = { vm.selectProfile(p.name) },
-                            label = { Text(p.name) },
+                            label = { Text(p.name, maxLines = 1, softWrap = false) },
                             trailingIcon = if (!p.isBuiltIn) {
                                 {
                                     IconButton(onClick = { vm.deleteCustomProfile(p.id) }) {
@@ -397,7 +462,7 @@ fun AnomaliesScreen(vm: EnvironViewModel) {
                     }
                 }
                 Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
                         value = newProfileName,
                         onValueChange = { newProfileName = it },
@@ -419,25 +484,29 @@ fun AnomaliesScreen(vm: EnvironViewModel) {
                     }
                 }
                 Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedButton(onClick = { vm.toggleFreezeBaselines() }, modifier = Modifier.testTag("freeze_baselines_button")) {
-                        Text(if (baselinesFrozen) "Unfreeze Baselines" else "Freeze Baselines")
+                        Text(if (baselinesFrozen) "Unfreeze Baselines" else "Freeze Baselines", maxLines = 1, softWrap = false)
                     }
                     OutlinedButton(onClick = { vm.resetBaselines() }, modifier = Modifier.testTag("reset_baselines_button")) {
-                        Text("Reset Baselines")
+                        Text("Reset Baselines", maxLines = 1, softWrap = false)
                     }
                 }
             }
         }
 
         item {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilterChip(selected = selectedSeverity == null, onClick = { selectedSeverity = null }, label = { Text("All (${anomalies.size})") })
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(
+                    selected = selectedSeverity == null,
+                    onClick = { selectedSeverity = null },
+                    label = { Text("All (${anomalies.size})", maxLines = 1, softWrap = false) }
+                )
                 AnomalySeverity.entries.forEach { sev ->
                     FilterChip(
                         selected = selectedSeverity == sev,
                         onClick = { selectedSeverity = if (selectedSeverity == sev) null else sev },
-                        label = { Text(sev.label) }
+                        label = { Text(sev.label, maxLines = 1, softWrap = false) }
                     )
                 }
             }
@@ -446,22 +515,19 @@ fun AnomaliesScreen(vm: EnvironViewModel) {
         inspectedAnomaly?.let { a ->
             item {
                 InstrumentCard(
-                    title = "Anomaly Investigation: ${a.sensorName}",
+                    title = "Anomaly: ${a.sensorName}",
                     evidence = a.evidenceCategory,
                     accentColor = AlertCoral,
                     trailing = {
-                        OutlinedButton(onClick = { inspectedAnomaly = null }) { Text("Close") }
+                        OutlinedButton(onClick = { inspectedAnomaly = null }) { Text("Close", maxLines = 1, softWrap = false) }
                     }
                 ) {
                     SeverityBadge(a.severity)
                     Spacer(Modifier.height(6.dp))
-                    Text("Algorithm: ${a.algorithm}", style = MonoReadoutSmall, color = TelemetryCyan)
-                    Text(
-                        "Peak: ${"%.3f".format(a.peakValue)} ${a.unit} | Baseline: ${"%.3f".format(a.baselineValue)} ${a.unit} | Deviation: ${"%.2f".format(a.deviationScore)}σ",
-                        style = MonoReadoutSmall,
-                        color = TextPrimary
-                    )
-                    Text("Confidence: ${(a.confidence * 100).toInt()}% | Time: ${fmt.format(Date(a.startTimeMs))}", style = MonoReadoutSmall, color = TextSecondary)
+                    FixedMetricRow("Algorithm", a.algorithm, TelemetryCyan)
+                    FixedMetricRow("Peak / Baseline", "${"%.3f".format(a.peakValue)} / ${"%.3f".format(a.baselineValue)} ${a.unit}", TextPrimary)
+                    FixedMetricRow("Deviation / Confidence", "${"%.2f".format(a.deviationScore)}σ • ${(a.confidence * 100).toInt()}%", TextSecondary)
+                    FixedMetricRow("Timestamp", fmt.format(Date(a.startTimeMs)), TextMuted)
                     Spacer(Modifier.height(6.dp))
                     Text("Plausible Explanations:", style = MaterialTheme.typography.labelMedium, color = MagneticAmber)
                     a.possibleExplanations.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall, color = TextSecondary) }
@@ -485,15 +551,19 @@ fun AnomaliesScreen(vm: EnvironViewModel) {
                     accentColor = if (a.severity == AnomalySeverity.CRITICAL || a.severity == AnomalySeverity.WARNING) AlertCoral else MagneticAmber,
                     trailing = { SeverityBadge(a.severity) }
                 ) {
-                    Text(
-                        "Peak ${"%.2f".format(a.peakValue)} ${a.unit} vs Baseline ${"%.2f".format(a.baselineValue)} ${a.unit} (${"%.1f".format(a.deviationScore)}σ)",
-                        style = MonoReadoutSmall,
-                        color = TextPrimary
+                    FixedMetricRow(
+                        label = "Peak vs Baseline",
+                        value = "${"%.2f".format(a.peakValue)} / ${"%.2f".format(a.baselineValue)} ${a.unit}",
+                        valueColor = TextPrimary
                     )
-                    Text(a.algorithm, style = MonoReadoutSmall, color = TextMuted)
+                    FixedMetricRow(
+                        label = "Deviation / Method",
+                        value = "${"%.1f".format(a.deviationScore)}σ • ${a.algorithm}",
+                        valueColor = TextMuted
+                    )
                     Spacer(Modifier.height(6.dp))
                     OutlinedButton(onClick = { inspectedAnomaly = a }) {
-                        Text("Inspect Findings")
+                        Text("Inspect Findings", maxLines = 1, softWrap = false)
                     }
                 }
             }
@@ -507,7 +577,7 @@ fun AnomaliesScreen(vm: EnvironViewModel) {
                     accentColor = TelemetryCyan
                 ) {
                     correlations.take(5).forEach { c ->
-                        Text("${c.sensorA} ↔ ${c.sensorB} (conf ${(c.confidence * 100).toInt()}%)", style = MonoReadoutSmall, color = TelemetryCyan)
+                        FixedMetricRow("${c.sensorA} ↔ ${c.sensorB}", "${(c.confidence * 100).toInt()}%", TelemetryCyan)
                         Text(c.summary, style = MaterialTheme.typography.bodySmall, color = TextPrimary)
                         Text("Note: Correlation does not prove causation.", style = MaterialTheme.typography.bodySmall, color = TextMuted)
                         Spacer(Modifier.height(6.dp))
@@ -546,7 +616,6 @@ fun TimelineAndAnalystScreen(vm: EnvironViewModel) {
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // AI Scientific Investigation Panel
         item {
             InstrumentCard(
                 title = "AI Scientific Investigation (${settings.aiProvider.label})",
@@ -574,7 +643,7 @@ fun TimelineAndAnalystScreen(vm: EnvironViewModel) {
                     ) {
                         Icon(Icons.Default.Psychology, contentDescription = null)
                         Spacer(Modifier.width(4.dp))
-                        Text("Analyze")
+                        Text("Analyze", maxLines = 1, softWrap = false)
                     }
                 }
                 Spacer(Modifier.height(8.dp))
@@ -586,7 +655,7 @@ fun TimelineAndAnalystScreen(vm: EnvironViewModel) {
                         "Are recent events related?",
                         "What is unusual about the latest readings?"
                     ).forEach { q ->
-                        AssistChip(onClick = { vm.askAiAnalyst(q) }, label = { Text(q) })
+                        AssistChip(onClick = { vm.askAiAnalyst(q) }, label = { Text(q, maxLines = 1, overflow = TextOverflow.Ellipsis) })
                     }
                 }
                 if (aiMessages.isNotEmpty()) {
@@ -603,7 +672,10 @@ fun TimelineAndAnalystScreen(vm: EnvironViewModel) {
                                 Text(
                                     "${if (msg.isUser) "OBSERVER" else msg.providerLabel} • ${fmt.format(Date(msg.timestampMs))}",
                                     style = MonoReadoutSmall,
-                                    color = if (msg.isError) AlertCoral else TelemetryCyan
+                                    color = if (msg.isError) AlertCoral else TelemetryCyan,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Spacer(Modifier.height(2.dp))
                                 Text(
@@ -618,7 +690,6 @@ fun TimelineAndAnalystScreen(vm: EnvironViewModel) {
             }
         }
 
-        // Observer Annotation + Timeline Filter
         item {
             InstrumentCard(
                 title = "Unified Event Timeline (${filteredEvents.size})",
@@ -644,7 +715,7 @@ fun TimelineAndAnalystScreen(vm: EnvironViewModel) {
                         },
                         modifier = Modifier.testTag("add_annotation_button")
                     ) {
-                        Text("Log")
+                        Text("Log", maxLines = 1, softWrap = false)
                     }
                 }
                 Spacer(Modifier.height(8.dp))
@@ -666,7 +737,7 @@ fun TimelineAndAnalystScreen(vm: EnvironViewModel) {
                 accentColor = TelemetryCyan,
                 trailing = { SeverityBadge(ev.severity) }
             ) {
-                Text(ev.title, style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                Text(ev.title, style = MaterialTheme.typography.titleSmall, color = TextPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(ev.detail, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
             }
         }

@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -13,7 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material3.Button
@@ -27,6 +28,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.model.EvidenceCategory
@@ -35,6 +38,8 @@ import com.example.ui.EnvironViewModel
 import com.example.ui.charts.CoherenceSpectrumChart
 import com.example.ui.charts.CorrelationHeatmapChart
 import com.example.ui.charts.CorrelogramChart
+import com.example.ui.charts.FixedMetricCell
+import com.example.ui.charts.FixedMetricRow
 import com.example.ui.charts.HistogramDistributionChart
 import com.example.ui.charts.InstrumentCard
 import com.example.ui.charts.OctaveBandBarChart
@@ -99,40 +104,41 @@ fun AnalyticsSuiteScreen(vm: EnvironViewModel) {
                     }
                 }
             ) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Stationarity", style = MaterialTheme.typography.labelSmall, color = TextMuted)
-                        Text("${"%.0f".format(snapshot.stationarityIndexPct)}%", style = MonoReadoutLarge, color = NominalGreen)
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("ISO Vibration", style = MaterialTheme.typography.labelSmall, color = TextMuted)
-                        Text("${"%.2f".format(snapshot.vibrationSeverityMmS)} mm/s", style = MonoReadoutLarge, color = TelemetryCyan)
-                    }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    FixedMetricCell(
+                        label = "Stationarity",
+                        value = "${"%.0f".format(snapshot.stationarityIndexPct)}%",
+                        valueColor = NominalGreen,
+                        modifier = Modifier.weight(1f)
+                    )
+                    FixedMetricCell(
+                        label = "ISO Vibration",
+                        value = "${"%.2f".format(snapshot.vibrationSeverityMmS)} mm/s",
+                        valueColor = TelemetryCyan,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
                 Spacer(Modifier.height(8.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Acoustic (A-wt)", style = MaterialTheme.typography.labelSmall, color = TextMuted)
-                        Text(
-                            snapshot.acousticComfortDbA?.let { "${"%.1f".format(it)} dBA*" } ?: "Mic Idle",
-                            style = MonoReadoutMedium,
-                            color = AcousticViolet
-                        )
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("WMM |B| Residual", style = MaterialTheme.typography.labelSmall, color = TextMuted)
-                        Text(
-                            magnetic.earthFieldResidualUt?.let { "${"%+.1f".format(it)} µT" } ?: "Need GNSS",
-                            style = MonoReadoutMedium,
-                            color = MagneticAmber
-                        )
-                    }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    FixedMetricCell(
+                        label = "Acoustic (A-wt)",
+                        value = snapshot.acousticComfortDbA?.let { "${"%.1f".format(it)} dBA*" } ?: "Mic Idle",
+                        valueColor = AcousticViolet,
+                        modifier = Modifier.weight(1f)
+                    )
+                    FixedMetricCell(
+                        label = "WMM |B| Residual",
+                        value = magnetic.earthFieldResidualUt?.let { "${"%+.1f".format(it)} µT" } ?: "Need GNSS",
+                        valueColor = MagneticAmber,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
                 Spacer(Modifier.height(6.dp))
-                Text(
-                    text = "${metrology.isoVibrationClass} • Jerk ${"%.2f".format(metrology.jerkMagMs3)} m/s³ • Tilt ${"%.1f".format(metrology.tiltFromVerticalDeg)}°",
-                    style = MonoReadoutSmall,
-                    color = TextSecondary
+                FixedMetricRow("ISO Class", metrology.isoVibrationClass, valueColor = TextSecondary)
+                FixedMetricRow(
+                    label = "Jerk & Tilt",
+                    value = "${"%.2f".format(metrology.jerkMagMs3)} m/s³ | ${"%.1f".format(metrology.tiltFromVerticalDeg)}°",
+                    valueColor = TextSecondary
                 )
             }
         }
@@ -178,39 +184,28 @@ fun AnalyticsSuiteScreen(vm: EnvironViewModel) {
                 )
                 Spacer(Modifier.height(8.dp))
                 if (selectedStats == null) {
-                    Text("Awaiting live samples on ${selectedChannel.label}...", style = MaterialTheme.typography.bodySmall, color = TextMuted)
-                } else {
                     Text(
-                        "${selectedStats.label} (N=${selectedStats.sampleCount}, Fs=${"%.1f".format(selectedStats.sampleRateHz)} Hz) — ${selectedStats.distributionShape}",
-                        style = MonoReadoutSmall,
-                        color = TelemetryCyan
+                        "Awaiting live samples on ${selectedChannel.label}...",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                } else {
+                    FixedMetricRow(
+                        label = "${selectedStats.label} (${selectedStats.distributionShape})",
+                        value = "N=${selectedStats.sampleCount} @ ${"%.1f".format(selectedStats.sampleRateHz)} Hz",
+                        valueColor = TelemetryCyan
                     )
                     Spacer(Modifier.height(4.dp))
-                    Text(
-                        "Mean: ${"%.3f".format(selectedStats.mean)} | Median: ${"%.3f".format(selectedStats.median)} | IQR: ${"%.3f".format(selectedStats.iqr)} ${selectedStats.unit}",
-                        style = MonoReadoutSmall,
-                        color = TextPrimary
-                    )
-                    Text(
-                        "Min/Max: ${"%.3f".format(selectedStats.min)} .. ${"%.3f".format(selectedStats.max)} | P5..P95: ${"%.3f".format(selectedStats.p5)} .. ${"%.3f".format(selectedStats.p95)}",
-                        style = MonoReadoutSmall,
-                        color = TextSecondary
-                    )
-                    Text(
-                        "StdDev σ: ${"%.4f".format(selectedStats.stdDev)} | MAD: ${"%.4f".format(selectedStats.mad)} | SNR: ${"%.1f".format(selectedStats.snrDb)} dB",
-                        style = MonoReadoutSmall,
-                        color = TextSecondary
-                    )
-                    Text(
-                        "Skewness: ${"%+.2f".format(selectedStats.skewness)} | Excess Kurtosis: ${"%+.2f".format(selectedStats.excessKurtosis)} | Crest: ${"%.2f".format(selectedStats.crestFactor)}",
-                        style = MonoReadoutSmall,
-                        color = MagneticAmber
-                    )
-                    Text(
-                        "Allan Dev: ${"%.4f".format(selectedStats.allanDeviation)} | Drift: ${"%+.4f".format(selectedStats.linearDriftPerSec)} ${selectedStats.unit}/s | Stationarity: ${"%.0f".format(selectedStats.stationarityScore)}%",
-                        style = MonoReadoutSmall,
-                        color = NominalGreen
-                    )
+                    FixedMetricRow("Mean / Median", "${"%.3f".format(selectedStats.mean)} / ${"%.3f".format(selectedStats.median)} ${selectedStats.unit}")
+                    FixedMetricRow("Min .. Max", "${"%.3f".format(selectedStats.min)} .. ${"%.3f".format(selectedStats.max)} ${selectedStats.unit}", valueColor = TextSecondary)
+                    FixedMetricRow("P5 .. P95 / IQR", "${"%.3f".format(selectedStats.p5)}..${"%.3f".format(selectedStats.p95)} / ${"%.3f".format(selectedStats.iqr)}", valueColor = TextSecondary)
+                    FixedMetricRow("StdDev σ / MAD", "${"%.4f".format(selectedStats.stdDev)} / ${"%.4f".format(selectedStats.mad)}", valueColor = TextSecondary)
+                    FixedMetricRow("SNR / Crest Factor", "${"%.1f".format(selectedStats.snrDb)} dB / ${"%.2f".format(selectedStats.crestFactor)}", valueColor = MagneticAmber)
+                    FixedMetricRow("Skewness / Kurtosis", "${"%+.2f".format(selectedStats.skewness)} / ${"%+.2f".format(selectedStats.excessKurtosis)}", valueColor = MagneticAmber)
+                    FixedMetricRow("Allan σ_A / Drift", "${"%.4f".format(selectedStats.allanDeviation)} / ${"%+.4f".format(selectedStats.linearDriftPerSec)} /s", valueColor = NominalGreen)
+                    FixedMetricRow("Stationarity Score", "${"%.0f".format(selectedStats.stationarityScore)}%", valueColor = NominalGreen)
                 }
             }
         }
@@ -260,16 +255,9 @@ fun AnalyticsSuiteScreen(vm: EnvironViewModel) {
                 if (pw == null) {
                     Text("Collect >= 16 samples on both channels to compute regression, lag correlogram, and Welch spectral coherence.", style = MaterialTheme.typography.bodySmall, color = TextMuted)
                 } else {
-                    Text(
-                        "Pearson r = ${"%+.3f".format(pw.pearsonR)} | R² = ${"%.3f".format(pw.rSquared)} | Peak Lag r = ${"%+.3f".format(pw.peakCrossCorr)} (@ lag ${pw.bestLagSamples})",
-                        style = MonoReadoutSmall,
-                        color = TelemetryCyan
-                    )
-                    Text(
-                        "Linear Fit: y = ${"%.3f".format(pw.slope)}·x + ${"%.3f".format(pw.intercept)}",
-                        style = MonoReadoutSmall,
-                        color = MagneticAmber
-                    )
+                    FixedMetricRow("Pearson r / R²", "${"%+.3f".format(pw.pearsonR)} / ${"%.3f".format(pw.rSquared)}", valueColor = TelemetryCyan)
+                    FixedMetricRow("Peak Lag Cross-Corr", "${"%+.3f".format(pw.peakCrossCorr)} (@ lag ${pw.bestLagSamples})", valueColor = TelemetryCyan)
+                    FixedMetricRow("Linear Regression Fit", "y = ${"%.3f".format(pw.slope)}x + ${"%.3f".format(pw.intercept)}", valueColor = MagneticAmber)
                     Spacer(Modifier.height(8.dp))
                     PhaseScatterChart(
                         points = pw.scatterPoints,
@@ -301,40 +289,36 @@ fun AnalyticsSuiteScreen(vm: EnvironViewModel) {
                 accentColor = AcousticViolet
             ) {
                 OctaveBandBarChart(bands = audio.octaveBands, accentColor = AcousticViolet)
-                if (audio.isCapturing) {
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        "dBFS: ${"%.1f".format(audio.relativeDbFs)} | dBA*: ${"%.1f".format(audio.weightedDbaApprox)} | dBC*: ${"%.1f".format(audio.weightedDbcApprox)} | Crest: ${"%.1f".format(audio.crestFactorDb)} dB",
-                        style = MonoReadoutSmall,
-                        color = AcousticViolet
-                    )
-                    Text(
-                        "ZCR: ${"%.0f".format(audio.zeroCrossingRateHz)} Hz | Flatness: ${"%.2f".format(audio.spectralFlatness)} | Roll-off: ${"%.0f".format(audio.spectralRollOffHz)} Hz | THD: ${"%.1f".format(audio.thdPercent)}%",
-                        style = MonoReadoutSmall,
-                        color = TextSecondary
-                    )
-                }
+                Spacer(Modifier.height(6.dp))
+                FixedMetricRow(
+                    label = "Level (dBFS / dBA* / dBC*)",
+                    value = if (audio.isCapturing) "${"%.1f".format(audio.relativeDbFs)} / ${"%.1f".format(audio.weightedDbaApprox)} / ${"%.1f".format(audio.weightedDbcApprox)}" else "Mic Idle",
+                    valueColor = if (audio.isCapturing) AcousticViolet else TextMuted
+                )
+                FixedMetricRow(
+                    label = "Crest / ZCR / THD",
+                    value = if (audio.isCapturing) "${"%.1f".format(audio.crestFactorDb)} dB | ${"%.0f".format(audio.zeroCrossingRateHz)} Hz | ${"%.1f".format(audio.thdPercent)}%" else "--",
+                    valueColor = TextSecondary
+                )
+                FixedMetricRow(
+                    label = "Flatness / 85% Roll-Off",
+                    value = if (audio.isCapturing) "${"%.2f".format(audio.spectralFlatness)} | ${"%.0f".format(audio.spectralRollOffHz)} Hz" else "--",
+                    valueColor = TextSecondary
+                )
                 HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                 Text("Allan Stability & Factory Uncalibrated Biases", style = MaterialTheme.typography.labelMedium, color = TelemetryCyan)
-                Text(
-                    "Allan Dev -> Accel: ${"%.4f".format(metrology.accelAllanDeviation)} m/s² | Gyro: ${"%.5f".format(metrology.gyroAllanDeviation)} rad/s | Mag: ${"%.3f".format(metrology.magAllanDeviation)} µT",
-                    style = MonoReadoutSmall,
-                    color = TextPrimary
+                FixedMetricRow("Allan σ_A Accel / Gyro", "${"%.4f".format(metrology.accelAllanDeviation)} m/s² | ${"%.5f".format(metrology.gyroAllanDeviation)} rad/s")
+                FixedMetricRow("Allan σ_A Mag", "${"%.3f".format(metrology.magAllanDeviation)} µT")
+                FixedMetricRow(
+                    label = "HW Gyro Drift Bias (rad/s)",
+                    value = metrology.hardwareGyroDriftRadS?.let { "${"%.3f".format(it.x)}, ${"%.3f".format(it.y)}, ${"%.3f".format(it.z)}" } ?: "Not exposed",
+                    valueColor = TextSecondary
                 )
-                metrology.hardwareGyroDriftRadS?.let { gBias ->
-                    Text(
-                        "HW Gyro Drift Bias: (${"%.4f".format(gBias.x)}, ${"%.4f".format(gBias.y)}, ${"%.4f".format(gBias.z)}) rad/s",
-                        style = MonoReadoutSmall,
-                        color = TextSecondary
-                    )
-                }
-                magnetic.systemIronBiasUt?.let { mBias ->
-                    Text(
-                        "HW Mag Iron Bias: (${"%.1f".format(mBias.x)}, ${"%.1f".format(mBias.y)}, ${"%.1f".format(mBias.z)}) µT",
-                        style = MonoReadoutSmall,
-                        color = TextSecondary
-                    )
-                }
+                FixedMetricRow(
+                    label = "HW Mag Iron Bias (µT)",
+                    value = magnetic.systemIronBiasUt?.let { "${"%.1f".format(it.x)}, ${"%.1f".format(it.y)}, ${"%.1f".format(it.z)}" } ?: "Not exposed",
+                    valueColor = TextSecondary
+                )
             }
         }
 
@@ -346,17 +330,61 @@ fun AnalyticsSuiteScreen(vm: EnvironViewModel) {
                     evidence = EvidenceCategory.DERIVED,
                     accentColor = NominalGreen
                 ) {
-                    snapshot.channelStats.forEach { st ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 3.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(st.label.take(18), style = MonoReadoutSmall, color = TextPrimary, modifier = Modifier.weight(1.2f))
-                            Text("μ=${"%.2f".format(st.mean)}", style = MonoReadoutSmall, color = TelemetryCyan, modifier = Modifier.weight(0.9f))
-                            Text("σ=${"%.2f".format(st.stdDev)}", style = MonoReadoutSmall, color = MagneticAmber, modifier = Modifier.weight(0.8f))
-                            Text("SNR ${"%.0f".format(st.snrDb)}dB", style = MonoReadoutSmall, color = NominalGreen, modifier = Modifier.weight(0.8f))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Channel", style = MaterialTheme.typography.labelSmall, color = TextMuted, maxLines = 1, softWrap = false, modifier = Modifier.width(136.dp))
+                            Text("Mean", style = MaterialTheme.typography.labelSmall, color = TextMuted, maxLines = 1, softWrap = false, textAlign = TextAlign.End, modifier = Modifier.width(76.dp))
+                            Text("StdDev", style = MaterialTheme.typography.labelSmall, color = TextMuted, maxLines = 1, softWrap = false, textAlign = TextAlign.End, modifier = Modifier.width(76.dp))
+                            Text("SNR", style = MaterialTheme.typography.labelSmall, color = TextMuted, maxLines = 1, softWrap = false, textAlign = TextAlign.End, modifier = Modifier.width(72.dp))
+                        }
+                        HorizontalDivider()
+                        snapshot.channelStats.forEach { st ->
+                            Row(
+                                modifier = Modifier.height(24.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = st.label,
+                                    style = MonoReadoutSmall,
+                                    color = TextPrimary,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.width(136.dp)
+                                )
+                                Text(
+                                    text = "%.2f".format(st.mean),
+                                    style = MonoReadoutSmall,
+                                    color = TelemetryCyan,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    textAlign = TextAlign.End,
+                                    modifier = Modifier.width(76.dp)
+                                )
+                                Text(
+                                    text = "%.2f".format(st.stdDev),
+                                    style = MonoReadoutSmall,
+                                    color = MagneticAmber,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    textAlign = TextAlign.End,
+                                    modifier = Modifier.width(76.dp)
+                                )
+                                Text(
+                                    text = "${"%.0f".format(st.snrDb)} dB",
+                                    style = MonoReadoutSmall,
+                                    color = NominalGreen,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    textAlign = TextAlign.End,
+                                    modifier = Modifier.width(72.dp)
+                                )
+                            }
                         }
                     }
                 }

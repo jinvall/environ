@@ -64,6 +64,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -195,12 +196,18 @@ fun EnvironRootApp(vm: EnvironViewModel) {
                                 Text(
                                     text = "ENVIRON",
                                     style = MaterialTheme.typography.titleMedium,
-                                    color = TelemetryCyan
+                                    color = TelemetryCyan,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                                 Spacer(Modifier.width(8.dp))
                                 Text(
                                     text = "• ${currentSection.title}",
-                                    style = MaterialTheme.typography.titleSmall
+                                    style = MaterialTheme.typography.titleSmall,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
                                 )
                             }
                         },
@@ -217,6 +224,8 @@ fun EnvironRootApp(vm: EnvironViewModel) {
                                 text = if (isObserving) "LIVE" else "PAUSED",
                                 style = MonoReadoutSmall,
                                 color = if (isObserving) NominalGreen else MaterialTheme.colorScheme.secondary,
+                                maxLines = 1,
+                                softWrap = false,
                                 modifier = Modifier.padding(end = 16.dp)
                             )
                         },
@@ -233,7 +242,14 @@ fun EnvironRootApp(vm: EnvironViewModel) {
                                     selected = currentSection == sec,
                                     onClick = { navigateTo(sec) },
                                     icon = { Icon(sectionIcon(sec), contentDescription = sec.title) },
-                                    label = { Text(sec.title.substringBefore(" ")) },
+                                    label = {
+                                        Text(
+                                            text = sec.title.substringBefore(" "),
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    },
                                     modifier = Modifier.testTag("nav_${sec.route}")
                                 )
                             }
@@ -257,7 +273,14 @@ fun EnvironRootApp(vm: EnvironViewModel) {
                                     selected = currentSection == sec,
                                     onClick = { navigateTo(sec) },
                                     icon = { Icon(sectionIcon(sec), contentDescription = sec.title) },
-                                    label = { Text(sec.title.substringBefore(" ")) }
+                                    label = {
+                                        Text(
+                                            text = sec.title.substringBefore(" "),
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 )
                             }
                         }

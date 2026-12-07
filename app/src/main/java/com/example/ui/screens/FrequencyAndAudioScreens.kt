@@ -48,6 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -58,6 +59,7 @@ import com.example.core.model.EvidenceCategory
 import com.example.core.sensor.SignalChannel
 import com.example.ui.EnvironViewModel
 import com.example.ui.charts.ChartSeries
+import com.example.ui.charts.FixedMetricRow
 import com.example.ui.charts.InstrumentCard
 import com.example.ui.charts.MultiChannelWaveformChart
 import com.example.ui.charts.OctaveBandBarChart
@@ -68,7 +70,6 @@ import com.example.ui.theme.AcousticViolet
 import com.example.ui.theme.AlertCoral
 import com.example.ui.theme.MagneticAmber
 import com.example.ui.theme.MonoReadoutLarge
-import com.example.ui.theme.MonoReadoutMedium
 import com.example.ui.theme.MonoReadoutSmall
 import com.example.ui.theme.NominalGreen
 import com.example.ui.theme.TelemetryCyan
@@ -115,37 +116,37 @@ fun FrequencyLabScreen(vm: EnvironViewModel) {
                         FilterChip(
                             selected = freqState.selectedChannel == ch,
                             onClick = { vm.setFrequencyChannel(ch) },
-                            label = { Text(ch.label) }
+                            label = { Text(ch.label, maxLines = 1, softWrap = false) }
                         )
                     }
                 }
 
                 Spacer(Modifier.height(8.dp))
                 Text("FFT Window Function:", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     WindowType.entries.forEach { win ->
                         FilterChip(
                             selected = freqState.windowType == win,
                             onClick = { vm.setWindowType(win) },
-                            label = { Text(win.label) }
+                            label = { Text(win.label, maxLines = 1, softWrap = false) }
                         )
                     }
                 }
 
                 Spacer(Modifier.height(8.dp))
                 Text("Biquad Filter (${freqState.filterType.label}):", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilterType.entries.forEach { ft ->
                         FilterChip(
                             selected = freqState.filterType == ft,
                             onClick = { vm.setFrequencyFilter(ft, freqState.filterCutoffHz, freqState.filterCutoffHighHz) },
-                            label = { Text(ft.label) }
+                            label = { Text(ft.label, maxLines = 1, softWrap = false) }
                         )
                     }
                 }
                 if (freqState.filterType != FilterType.NONE) {
                     val maxCutoff = ((spec?.nyquistHz ?: 25f) * 0.9f).coerceAtLeast(5f)
-                    Text("Cutoff: ${"%.1f".format(freqState.filterCutoffHz)} Hz", style = MonoReadoutSmall, color = AcousticViolet)
+                    FixedMetricRow("Filter Cutoff", "${"%.1f".format(freqState.filterCutoffHz)} Hz", AcousticViolet)
                     Slider(
                         value = freqState.filterCutoffHz.coerceIn(0.5f, maxCutoff),
                         onValueChange = { vm.setFrequencyFilter(freqState.filterType, it, freqState.filterCutoffHighHz) },
@@ -166,26 +167,29 @@ fun FrequencyLabScreen(vm: EnvironViewModel) {
                     unit = freqState.selectedChannel.unit,
                     accentColor = AcousticViolet
                 )
-                if (spec != null) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = "Fs=${"%.1f".format(spec.effectiveSampleRateHz)} Hz | Nyquist=${"%.1f".format(spec.nyquistHz)} Hz | Δf=${"%.2f".format(spec.frequencyResolutionHz)} Hz",
-                        style = MonoReadoutSmall,
-                        color = TelemetryCyan
-                    )
-                    Text(
-                        text = "RMS=${"%.3f".format(spec.rms)} | Centroid=${"%.1f".format(spec.spectralCentroidHz)} Hz | BW=${"%.1f".format(spec.spectralBandwidthHz)} Hz | Entropy=${"%.2f".format(spec.spectralEntropy)}",
-                        style = MonoReadoutSmall,
-                        color = TextSecondary
-                    )
-                    if (spec.aliasingRisk) {
-                        Text(
-                            text = "Aliasing Caution: Strong spectral energy near Nyquist limit (${"%.1f".format(spec.nyquistHz)} Hz). Raise sampling mode if hardware supports it.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MagneticAmber
-                        )
-                    }
-                }
+                Spacer(Modifier.height(8.dp))
+                FixedMetricRow(
+                    label = "Sample Rate / Nyquist",
+                    value = spec?.let { "${"%.1f".format(it.effectiveSampleRateHz)} / ${"%.1f".format(it.nyquistHz)} Hz" } ?: "-- Hz",
+                    valueColor = TelemetryCyan
+                )
+                FixedMetricRow(
+                    label = "Resolution Δf / RMS",
+                    value = spec?.let { "${"%.2f".format(it.frequencyResolutionHz)} Hz / ${"%.3f".format(it.rms)}" } ?: "--",
+                    valueColor = TextSecondary
+                )
+                FixedMetricRow(
+                    label = "Spectral Centroid / BW",
+                    value = spec?.let { "${"%.1f".format(it.spectralCentroidHz)} / ${"%.1f".format(it.spectralBandwidthHz)} Hz" } ?: "--",
+                    valueColor = TextSecondary
+                )
+                FixedMetricRow(
+                    label = "Entropy / Aliasing Risk",
+                    value = spec?.let {
+                        "${"%.2f".format(it.spectralEntropy)} • ${if (it.aliasingRisk) "Near Nyquist" else "Nominal"}"
+                    } ?: "--",
+                    valueColor = if (spec?.aliasingRisk == true) MagneticAmber else NominalGreen
+                )
             }
         }
 
@@ -224,30 +228,30 @@ fun FrequencyLabScreen(vm: EnvironViewModel) {
                 evidence = EvidenceCategory.DERIVED,
                 accentColor = MagneticAmber
             ) {
-                if (spec == null || spec.peaks.isEmpty()) {
-                    Text("No significant narrowband spectral peaks above noise floor.", style = MaterialTheme.typography.bodySmall, color = TextMuted)
-                } else {
-                    spec.peaks.forEachIndexed { idx, pk ->
-                        Text(
-                            "#${idx + 1}: ${"%.2f".format(pk.frequencyHz)} Hz — Amp ${"%.4f".format(pk.magnitude)} ${freqState.selectedChannel.unit} (${"%.1f".format(pk.psdDb)} dB)",
-                            style = MonoReadoutSmall,
-                            color = TextPrimary
-                        )
-                    }
-                    if (spec.harmonics.isNotEmpty()) {
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            "Harmonics: ${spec.harmonics.joinToString(" | ") { "${it.order}x=${"%.1f".format(it.frequencyHz)} Hz" }}",
-                            style = MonoReadoutSmall,
-                            color = MagneticAmber
-                        )
-                    }
+                val peaks = spec?.peaks.orEmpty().take(5)
+                for (idx in 0 until 5) {
+                    val pk = peaks.getOrNull(idx)
+                    FixedMetricRow(
+                        label = if (pk != null) "Peak #${idx + 1} (${"%.2f".format(pk.frequencyHz)} Hz)" else "Peak #${idx + 1}",
+                        value = if (pk != null) "${"%.4f".format(pk.magnitude)} ${freqState.selectedChannel.unit} (${"%.1f".format(pk.psdDb)} dB)" else "--",
+                        valueColor = if (pk != null) TextPrimary else TextMuted
+                    )
                 }
+                FixedMetricRow(
+                    label = "Detected Harmonics",
+                    value = if (spec != null && spec.harmonics.isNotEmpty()) {
+                        spec.harmonics.take(3).joinToString(", ") { "${it.order}x=${"%.1f".format(it.frequencyHz)}Hz" }
+                    } else {
+                        "None"
+                    },
+                    valueColor = if (spec != null && spec.harmonics.isNotEmpty()) MagneticAmber else TextMuted
+                )
             }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AudioLabScreen(vm: EnvironViewModel) {
     val context = LocalContext.current
@@ -291,9 +295,12 @@ fun AudioLabScreen(vm: EnvironViewModel) {
                         Icon(Icons.Default.Mic, contentDescription = "Microphone Active", tint = AlertCoral)
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = if (audio.isRecordingWav) "MICROPHONE ACTIVE • SAVING WAV FILE" else "MICROPHONE ACTIVE • LIVE ACOUSTIC ANALYSIS",
+                            text = if (audio.isRecordingWav) "MICROPHONE ACTIVE • SAVING WAV" else "MICROPHONE ACTIVE • LIVE DSP",
                             style = MonoReadoutSmall,
-                            color = AlertCoral
+                            color = AlertCoral,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -319,10 +326,13 @@ fun AudioLabScreen(vm: EnvironViewModel) {
                     ) {
                         Icon(Icons.Default.Mic, contentDescription = null)
                         Spacer(Modifier.width(6.dp))
-                        Text("Grant Microphone Permission")
+                        Text("Grant Microphone Permission", maxLines = 1, softWrap = false)
                     }
                 } else {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         Button(
                             onClick = { if (audio.isCapturing) vm.stopAudioCapture() else vm.startAudioCapture() },
                             colors = ButtonDefaults.buttonColors(
@@ -332,7 +342,7 @@ fun AudioLabScreen(vm: EnvironViewModel) {
                         ) {
                             Icon(if (audio.isCapturing) Icons.Default.MicOff else Icons.Default.Mic, contentDescription = null)
                             Spacer(Modifier.width(6.dp))
-                            Text(if (audio.isCapturing) "Stop Analysis" else "Start Live Mic")
+                            Text(if (audio.isCapturing) "Stop Analysis" else "Start Live Mic", maxLines = 1, softWrap = false)
                         }
                         if (audio.isCapturing) {
                             OutlinedButton(
@@ -346,36 +356,69 @@ fun AudioLabScreen(vm: EnvironViewModel) {
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(Modifier.width(4.dp))
-                                Text(if (audio.isRecordingWav) "Save WAV" else "Rec WAV")
+                                Text(if (audio.isRecordingWav) "Save WAV" else "Rec WAV", maxLines = 1, softWrap = false)
                             }
                         }
                     }
                     Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = "${"%.1f".format(audio.relativeDbFs)} dBFS | Peak ${"%.1f".format(audio.dominantFrequencyHz)} Hz",
-                        style = MonoReadoutLarge,
-                        color = AcousticViolet
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "${"%.1f".format(audio.relativeDbFs)} dBFS",
+                            style = MonoReadoutLarge,
+                            color = AcousticViolet,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        Text(
+                            text = "Peak ${"%.1f".format(audio.dominantFrequencyHz)} Hz",
+                            style = MonoReadoutSmall,
+                            color = TelemetryCyan,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    FixedMetricRow(
+                        label = "Weighted dBA* / dBC*",
+                        value = "${"%.1f".format(audio.weightedDbaApprox)} / ${"%.1f".format(audio.weightedDbcApprox)}",
+                        valueColor = TelemetryCyan
                     )
-                    Text(
-                        text = "Weighted: ${"%.1f".format(audio.weightedDbaApprox)} dBA* / ${"%.1f".format(audio.weightedDbcApprox)} dBC* | Crest Factor: ${"%.1f".format(audio.crestFactorDb)} dB",
-                        style = MonoReadoutSmall,
-                        color = TelemetryCyan
+                    FixedMetricRow(
+                        label = "Crest Factor / THD",
+                        value = "${"%.1f".format(audio.crestFactorDb)} dB / ${"%.1f".format(audio.thdPercent)}%",
+                        valueColor = TextPrimary
                     )
-                    Text(
-                        text = "ZCR: ${"%.0f".format(audio.zeroCrossingRateHz)} Hz | Flatness: ${"%.2f".format(audio.spectralFlatness)} | Roll-off: ${"%.0f".format(audio.spectralRollOffHz)} Hz | THD: ${"%.1f".format(audio.thdPercent)}%",
-                        style = MonoReadoutSmall,
-                        color = TextPrimary
+                    FixedMetricRow(
+                        label = "ZCR / Flatness",
+                        value = "${"%.0f".format(audio.zeroCrossingRateHz)} Hz / ${"%.2f".format(audio.spectralFlatness)}",
+                        valueColor = TextPrimary
                     )
-                    Text(
-                        text = "Classification: ${audio.classification} | Harmonics: ${audio.harmonicCount} | Fs: ${audio.sampleRateHz} Hz",
-                        style = MonoReadoutSmall,
-                        color = TextSecondary
+                    FixedMetricRow(
+                        label = "Spectral Roll-off",
+                        value = "${"%.0f".format(audio.spectralRollOffHz)} Hz",
+                        valueColor = TextSecondary
+                    )
+                    FixedMetricRow(
+                        label = "Classification / Harmonics",
+                        value = "${audio.classification} (${audio.harmonicCount})",
+                        valueColor = TextSecondary
+                    )
+                    FixedMetricRow(
+                        label = "Sample Rate",
+                        value = "${audio.sampleRateHz} Hz",
+                        valueColor = TextSecondary
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
                         text = "Mic Hardware (${audio.hardwareMicCount}): ${audio.hardwareMicSummary}",
                         style = MonoReadoutSmall,
-                        color = TextMuted
+                        color = TextMuted,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -383,7 +426,7 @@ fun AudioLabScreen(vm: EnvironViewModel) {
 
         item {
             InstrumentCard(
-                title = "ISO 9-Band Octave Energy Analyzer (31.5 Hz – 8 kHz)",
+                title = "ISO 9-Band Octave Energy Analyzer",
                 evidence = if (audio.isCapturing) EvidenceCategory.DERIVED else EvidenceCategory.UNKNOWN,
                 accentColor = AcousticViolet
             ) {
@@ -442,9 +485,22 @@ fun AudioLabScreen(vm: EnvironViewModel) {
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(clip.fileName, style = MonoReadoutSmall, color = TextPrimary)
-                                Text("${clip.durationMs / 1000f}s @ ${clip.sampleRateHz} Hz", style = MonoReadoutSmall, color = TextMuted)
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                Text(
+                                    text = clip.fileName,
+                                    style = MonoReadoutSmall,
+                                    color = TextPrimary,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${"%.1f".format(clip.durationMs / 1000f)}s @ ${clip.sampleRateHz} Hz",
+                                    style = MonoReadoutSmall,
+                                    color = TextMuted,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
                             }
                             IconButton(onClick = { vm.playAudioClip(clip) }) {
                                 Icon(Icons.Default.PlayArrow, contentDescription = "Play WAV clip", tint = NominalGreen)

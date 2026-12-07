@@ -12,7 +12,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -25,9 +27,11 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Psychology
+import androidx.compose.material.icons.filled.QueryStats
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Sensors
 import androidx.compose.material.icons.filled.Stop
@@ -52,6 +56,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.math.Quat
@@ -60,6 +65,7 @@ import com.example.core.model.FusionAlgorithm
 import com.example.ui.EnvironSection
 import com.example.ui.EnvironViewModel
 import com.example.ui.charts.EvidenceBadge
+import com.example.ui.charts.FixedMetricRow
 import com.example.ui.charts.InstrumentCard
 import com.example.ui.charts.SeverityBadge
 import com.example.ui.spatial.SpatialPhone3DView
@@ -117,62 +123,69 @@ fun OverviewScreen(
                 evidence = EvidenceCategory.MEASURED,
                 accentColor = if (isObserving) NominalGreen else MagneticAmber
             ) {
+                Text(
+                    text = if (isObserving) "LIVE ACQUISITION ACTIVE" else "ACQUISITION PAUSED",
+                    style = MonoReadoutMedium,
+                    color = if (isObserving) NominalGreen else MagneticAmber,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "${activeSensorCount}/${sensors.size} sensors active • ${settings.samplingMode.label}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = if (activeSessionId != null) "Recording Session #$activeSessionId" else "Standby — not recording to disk",
+                    style = MonoReadoutSmall,
+                    color = if (activeSessionId != null) AlertCoral else TextMuted,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(10.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (isObserving) "LIVE ACQUISITION ACTIVE" else "ACQUISITION PAUSED",
-                            style = MonoReadoutMedium,
-                            color = if (isObserving) NominalGreen else MagneticAmber
+                    Button(
+                        onClick = { vm.toggleLiveObservation() },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("toggle_observation_button"),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (isObserving) MagneticAmber else NominalGreen
                         )
-                        Text(
-                            text = "${activeSensorCount}/${sensors.size} hardware sensors active • ${settings.samplingMode.label}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondary
+                    ) {
+                        Icon(
+                            if (isObserving) Icons.Default.Pause else Icons.Default.PlayArrow,
+                            contentDescription = if (isObserving) "Pause observation" else "Resume observation",
+                            modifier = Modifier.size(18.dp)
                         )
-                        if (activeSessionId != null) {
-                            Text(
-                                text = "Recording Session #$activeSessionId",
-                                style = MonoReadoutSmall,
-                                color = AlertCoral
-                            )
-                        }
+                        Spacer(Modifier.width(4.dp))
+                        Text(if (isObserving) "Pause" else "Start", maxLines = 1, softWrap = false)
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = { vm.toggleLiveObservation() },
-                            modifier = Modifier.testTag("toggle_observation_button"),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (isObserving) MagneticAmber else NominalGreen
-                            )
-                        ) {
-                            Icon(
-                                if (isObserving) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                contentDescription = if (isObserving) "Pause observation" else "Resume observation",
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Text(if (isObserving) "Pause" else "Start")
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                if (activeSessionId == null) vm.startSession("Quick Observation", "")
-                                else vm.stopSession()
-                            },
-                            modifier = Modifier.testTag("quick_session_button")
-                        ) {
-                            Icon(
-                                if (activeSessionId == null) Icons.Default.FiberManualRecord else Icons.Default.Stop,
-                                contentDescription = "Record session",
-                                tint = AlertCoral,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Text(if (activeSessionId == null) "Rec" else "Stop")
-                        }
+                    OutlinedButton(
+                        onClick = {
+                            if (activeSessionId == null) vm.startSession("Quick Observation", "")
+                            else vm.stopSession()
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("quick_session_button")
+                    ) {
+                        Icon(
+                            if (activeSessionId == null) Icons.Default.FiberManualRecord else Icons.Default.Stop,
+                            contentDescription = "Record session",
+                            tint = AlertCoral,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(if (activeSessionId == null) "Rec Session" else "Stop Rec", maxLines = 1, softWrap = false)
                     }
                 }
             }
@@ -220,6 +233,8 @@ fun OverviewScreen(
                             text = "P:${"%.0f".format(orientation.pitchDeg)}° R:${"%.0f".format(orientation.rollDeg)}° H:${"%.0f".format(orientation.headingDeg)}°",
                             style = MonoReadoutSmall,
                             color = TelemetryCyan,
+                            maxLines = 1,
+                            softWrap = false,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                         )
                     }
@@ -228,7 +243,9 @@ fun OverviewScreen(
                 Text(
                     text = "${orientation.sourceLabel} • Confidence ${(orientation.confidence * 100).toInt()}%",
                     style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary
+                    color = TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -253,13 +270,36 @@ fun OverviewScreen(
                 }
             ) {
                 if (nar == null) {
-                    Text("Initializing environmental narrative...", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                    Text(
+                        "Initializing environmental narrative...",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextSecondary,
+                        maxLines = 2
+                    )
                 } else {
-                    Text(nar.headline, style = MaterialTheme.typography.titleMedium, color = TelemetryCyan)
+                    Text(
+                        text = nar.headline,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = TelemetryCyan,
+                        maxLines = if (narrativeExpanded) Int.MAX_VALUE else 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
                     Spacer(Modifier.height(4.dp))
-                    Text(nar.observation, style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
-                    Spacer(Modifier.height(6.dp))
-                    Text(nar.interpretation, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                    Text(
+                        text = nar.observation,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextPrimary,
+                        maxLines = if (narrativeExpanded) Int.MAX_VALUE else 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = nar.interpretation,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary,
+                        maxLines = if (narrativeExpanded) Int.MAX_VALUE else 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
                     AnimatedVisibility(visible = narrativeExpanded) {
                         Column(modifier = Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text("Evidence: ${nar.evidence}", style = MonoReadoutSmall, color = NominalGreen)
@@ -272,14 +312,16 @@ fun OverviewScreen(
             }
         }
 
-        // 4. Key Telemetry Grid (Motion, Magnetic, Frequency, Environment, Health)
+        // 4. Key Telemetry Grid (Fixed height cards & non-wrapping tabular lines)
         item {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 InstrumentCard(
                     title = "Motion",
                     evidence = EvidenceCategory.MEASURED,
                     accentColor = TelemetryCyan,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(140.dp),
                     trailing = {
                         IconButton(onClick = { onNavigate(EnvironSection.MOTION) }) {
                             Icon(Icons.Default.Sensors, contentDescription = "Open Motion Lab", tint = TelemetryCyan)
@@ -288,13 +330,20 @@ fun OverviewScreen(
                 ) {
                     Text(
                         text = "${"%.2f".format(orientation.linearAccelDevice.magnitude())} m/s²",
-                        style = MonoReadoutLarge,
-                        color = TextPrimary
+                        style = MonoReadoutMedium,
+                        color = TextPrimary,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
+                    Spacer(Modifier.height(2.dp))
                     Text(
                         text = "|ω| ${"%.2f".format(orientation.angularVelocityRadS.magnitude())} rad/s",
                         style = MonoReadoutSmall,
-                        color = TextSecondary
+                        color = TextSecondary,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
@@ -302,7 +351,9 @@ fun OverviewScreen(
                     title = "Magnetic",
                     evidence = if (magnetic.available) EvidenceCategory.MEASURED else EvidenceCategory.UNKNOWN,
                     accentColor = MagneticAmber,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(140.dp),
                     trailing = {
                         IconButton(onClick = { onNavigate(EnvironSection.MAGNETIC) }) {
                             Icon(Icons.Default.Explore, contentDescription = "Open Magnetic Lab", tint = MagneticAmber)
@@ -311,13 +362,20 @@ fun OverviewScreen(
                 ) {
                     Text(
                         text = if (magnetic.available) "${"%.1f".format(magnetic.totalMagnitudeUt)} µT" else "N/A",
-                        style = MonoReadoutLarge,
-                        color = if (magnetic.available) MagneticAmber else TextMuted
+                        style = MonoReadoutMedium,
+                        color = if (magnetic.available) MagneticAmber else TextMuted,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
+                    Spacer(Modifier.height(2.dp))
                     Text(
                         text = if (magnetic.available) "Δ ${"%+.1f".format(magnetic.orientationIndependentDeltaUt)} µT" else "No sensor",
                         style = MonoReadoutSmall,
-                        color = TextSecondary
+                        color = TextSecondary,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -329,7 +387,9 @@ fun OverviewScreen(
                     title = "Frequency",
                     evidence = EvidenceCategory.DERIVED,
                     accentColor = AcousticViolet,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(140.dp),
                     trailing = {
                         IconButton(onClick = { onNavigate(EnvironSection.FREQUENCY) }) {
                             Icon(Icons.Default.GraphicEq, contentDescription = "Open Frequency Lab", tint = AcousticViolet)
@@ -339,13 +399,20 @@ fun OverviewScreen(
                     val spec = freqState.spectrum
                     Text(
                         text = if (spec != null) "${"%.1f".format(spec.dominantFrequencyHz)} Hz" else "-- Hz",
-                        style = MonoReadoutLarge,
-                        color = AcousticViolet
+                        style = MonoReadoutMedium,
+                        color = AcousticViolet,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
+                    Spacer(Modifier.height(2.dp))
                     Text(
                         text = if (spec != null) "Nyquist ${"%.0f".format(spec.nyquistHz)} Hz" else "Collecting...",
                         style = MonoReadoutSmall,
-                        color = TextSecondary
+                        color = TextSecondary,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
@@ -353,7 +420,9 @@ fun OverviewScreen(
                     title = "Environment",
                     evidence = EvidenceCategory.MEASURED,
                     accentColor = NominalGreen,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(140.dp),
                     trailing = {
                         IconButton(onClick = { onNavigate(EnvironSection.ENVIRONMENT) }) {
                             Icon(Icons.Default.CameraAlt, contentDescription = "Open Environment", tint = NominalGreen)
@@ -364,14 +433,21 @@ fun OverviewScreen(
                         text = environment.pressureHpa?.let { "${"%.1f".format(it)} hPa" }
                             ?: environment.illuminanceLux?.let { "${"%.0f".format(it)} lx" }
                             ?: "Thermal Only",
-                        style = MonoReadoutLarge,
-                        color = NominalGreen
+                        style = MonoReadoutMedium,
+                        color = NominalGreen,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
+                    Spacer(Modifier.height(2.dp))
                     Text(
                         text = environment.illuminanceLux?.let { "Light ${"%.0f".format(it)} lx" }
                             ?: "Bat ${"%.1f".format(environment.batteryTempC ?: 0f)}°C",
                         style = MonoReadoutSmall,
-                        color = TextSecondary
+                        color = TextSecondary,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -384,50 +460,68 @@ fun OverviewScreen(
                     title = "Microphone",
                     evidence = if (audio.isCapturing) EvidenceCategory.MEASURED else EvidenceCategory.UNKNOWN,
                     accentColor = AlertCoral,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(140.dp),
                     trailing = {
-                        AssistChip(
-                            onClick = { onNavigate(EnvironSection.AUDIO) },
-                            label = { Text(if (audio.isCapturing) "Live" else "Open") }
-                        )
+                        IconButton(onClick = { onNavigate(EnvironSection.AUDIO) }) {
+                            Icon(Icons.Default.Mic, contentDescription = "Open Audio Lab", tint = AlertCoral)
+                        }
                     }
                 ) {
                     Text(
                         text = if (audio.isCapturing) "${"%.1f".format(audio.relativeDbFs)} dBFS" else "Standby",
-                        style = MonoReadoutLarge,
-                        color = if (audio.isCapturing) AlertCoral else TextMuted
+                        style = MonoReadoutMedium,
+                        color = if (audio.isCapturing) AlertCoral else TextMuted,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
+                    Spacer(Modifier.height(2.dp))
                     Text(
                         text = if (audio.isCapturing) {
                             "${"%.1f".format(audio.weightedDbaApprox)} dBA* • ${"%.0f".format(audio.dominantFrequencyHz)} Hz"
-                        } else "${audio.hardwareMicCount} mic(s) in inventory",
+                        } else "${audio.hardwareMicCount} mic(s) ready",
                         style = MonoReadoutSmall,
-                        color = TextSecondary
+                        color = TextSecondary,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
                 InstrumentCard(
-                    title = "Analytics Suite",
+                    title = "Analytics",
                     evidence = EvidenceCategory.DERIVED,
                     accentColor = TelemetryCyan,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(140.dp),
                     trailing = {
-                        AssistChip(
+                        IconButton(
                             onClick = { onNavigate(EnvironSection.ANALYTICS) },
-                            label = { Text("Suite") },
                             modifier = Modifier.testTag("open_analytics_chip")
-                        )
+                        ) {
+                            Icon(Icons.Default.QueryStats, contentDescription = "Open Analytics Suite", tint = TelemetryCyan)
+                        }
                     }
                 ) {
                     Text(
                         text = "${"%.0f".format(analytics.stationarityIndexPct)}% Stable",
-                        style = MonoReadoutLarge,
-                        color = TelemetryCyan
+                        style = MonoReadoutMedium,
+                        color = TelemetryCyan,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
+                    Spacer(Modifier.height(2.dp))
                     Text(
-                        text = "Vib ${"%.2f".format(metrology.vibrationVelocityMmS)} mm/s • ${analytics.channelStats.size} ch",
+                        text = "Vib ${"%.2f".format(metrology.vibrationVelocityMmS)} mm/s • ${analytics.channelStats.size}ch",
                         style = MonoReadoutSmall,
-                        color = TextSecondary
+                        color = TextSecondary,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -442,18 +536,13 @@ fun OverviewScreen(
                 trailing = {
                     AssistChip(
                         onClick = { onNavigate(EnvironSection.ANOMALIES) },
-                        label = { Text("Investigate (${anomalies.size})") },
+                        label = { Text("Inspect (${anomalies.size})", maxLines = 1, softWrap = false) },
                         modifier = Modifier.testTag("open_anomalies_button")
                     )
                 }
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("Health Alerts: $healthIssuesCount", style = MonoReadoutSmall, color = if (healthIssuesCount > 0) MagneticAmber else NominalGreen)
-                    Text("Mic: ${if (audio.isCapturing) "ACTIVE" else "Idle"}", style = MonoReadoutSmall, color = if (audio.isCapturing) AlertCoral else TextMuted)
-                }
+                FixedMetricRow("Sensor Health Alerts", "$healthIssuesCount", valueColor = if (healthIssuesCount > 0) MagneticAmber else NominalGreen)
+                FixedMetricRow("Microphone Stream", if (audio.isCapturing) "ACTIVE" else "Idle", valueColor = if (audio.isCapturing) AlertCoral else TextMuted)
                 Spacer(Modifier.height(6.dp))
                 if (anomalies.isEmpty()) {
                     Text("No active statistical deviations beyond configured threshold.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
@@ -466,9 +555,16 @@ fun OverviewScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(a.sensorName, style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
-                                Text("${"%.2f".format(a.peakValue)} ${a.unit} (${"%.1f".format(a.deviationScore)}σ)", style = MonoReadoutSmall, color = TextSecondary)
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                Text(a.sensorName, style = MaterialTheme.typography.bodyMedium, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    "${"%.2f".format(a.peakValue)} ${a.unit} (${"%.1f".format(a.deviationScore)}σ)",
+                                    style = MonoReadoutSmall,
+                                    color = TextSecondary,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                             SeverityBadge(a.severity)
                         }
@@ -648,37 +744,36 @@ fun Spatial3DScreen(vm: EnvironViewModel) {
                 evidence = EvidenceCategory.DERIVED,
                 accentColor = TelemetryCyan
             ) {
-                Text(
-                    text = "Pitch: ${"%.2f".format(orientation.pitchDeg)}°   Roll: ${"%.2f".format(orientation.rollDeg)}°   Yaw: ${"%.2f".format(orientation.yawDeg)}°",
-                    style = MonoReadoutMedium,
-                    color = TextPrimary
+                FixedMetricRow(
+                    label = "Pitch / Roll / Yaw",
+                    value = "${"%.1f".format(orientation.pitchDeg)}° / ${"%.1f".format(orientation.rollDeg)}° / ${"%.1f".format(orientation.yawDeg)}°",
+                    valueColor = TextPrimary
                 )
-                Text(
-                    text = "Compass Heading: ${"%.1f".format(orientation.headingDeg)}° | Inclination: ${"%.1f".format(orientation.magneticInclinationDeg)}°" +
-                        (orientation.magneticDeclinationDeg?.let { " | Decl: ${"%+.1f".format(it)}°" } ?: ""),
-                    style = MonoReadoutSmall,
-                    color = MagneticAmber
+                FixedMetricRow(
+                    label = "Compass Heading & Inclination",
+                    value = "${"%.1f".format(orientation.headingDeg)}° | ${"%.1f".format(orientation.magneticInclinationDeg)}°" +
+                        (orientation.magneticDeclinationDeg?.let { " (${"%+.1f".format(it)}°)" } ?: ""),
+                    valueColor = MagneticAmber
                 )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = "World Gravity: (${"%.2f".format(orientation.gravityWorld.x)}, ${"%.2f".format(orientation.gravityWorld.y)}, ${"%.2f".format(orientation.gravityWorld.z)}) m/s²",
-                    style = MonoReadoutSmall,
-                    color = NominalGreen
+                FixedMetricRow(
+                    label = "World Gravity (ENU m/s²)",
+                    value = "${"%.2f".format(orientation.gravityWorld.x)}, ${"%.2f".format(orientation.gravityWorld.y)}, ${"%.2f".format(orientation.gravityWorld.z)}",
+                    valueColor = NominalGreen
                 )
-                Text(
-                    text = "World Linear Accel: (${"%.2f".format(orientation.linearAccelWorld.x)}, ${"%.2f".format(orientation.linearAccelWorld.y)}, ${"%.2f".format(orientation.linearAccelWorld.z)}) m/s²",
-                    style = MonoReadoutSmall,
-                    color = TelemetryCyan
+                FixedMetricRow(
+                    label = "World Linear Accel (m/s²)",
+                    value = "${"%.2f".format(orientation.linearAccelWorld.x)}, ${"%.2f".format(orientation.linearAccelWorld.y)}, ${"%.2f".format(orientation.linearAccelWorld.z)}",
+                    valueColor = TelemetryCyan
                 )
-                Text(
-                    text = "Angular Rate ω: (${"%.3f".format(orientation.angularVelocityRadS.x)}, ${"%.3f".format(orientation.angularVelocityRadS.y)}, ${"%.3f".format(orientation.angularVelocityRadS.z)}) rad/s",
-                    style = MonoReadoutSmall,
-                    color = TextSecondary
+                FixedMetricRow(
+                    label = "Angular Rate ω (rad/s)",
+                    value = "${"%.2f".format(orientation.angularVelocityRadS.x)}, ${"%.2f".format(orientation.angularVelocityRadS.y)}, ${"%.2f".format(orientation.angularVelocityRadS.z)}",
+                    valueColor = TextSecondary
                 )
-                Text(
-                    text = "Est. Gyro Bias: (${"%.4f".format(orientation.gyroBiasRadS.x)}, ${"%.4f".format(orientation.gyroBiasRadS.y)}, ${"%.4f".format(orientation.gyroBiasRadS.z)}) rad/s",
-                    style = MonoReadoutSmall,
-                    color = TextMuted
+                FixedMetricRow(
+                    label = "Est. Gyro Bias (rad/s)",
+                    value = "${"%.3f".format(orientation.gyroBiasRadS.x)}, ${"%.3f".format(orientation.gyroBiasRadS.y)}, ${"%.3f".format(orientation.gyroBiasRadS.z)}",
+                    valueColor = TextMuted
                 )
                 Spacer(Modifier.height(8.dp))
                 Text("Fusion Algorithm:", style = MaterialTheme.typography.labelMedium, color = TextSecondary)

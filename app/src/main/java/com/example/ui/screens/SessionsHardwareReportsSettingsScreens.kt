@@ -53,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -60,6 +61,7 @@ import com.example.core.model.EvidenceCategory
 import com.example.core.model.SamplingMode
 import com.example.core.settings.AiProviderType
 import com.example.ui.EnvironViewModel
+import com.example.ui.charts.FixedMetricRow
 import com.example.ui.charts.InstrumentCard
 import com.example.ui.spatial.SpatialPhone3DView
 import com.example.ui.spatial.SpatialRenderConfig
@@ -77,6 +79,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SessionsScreen(vm: EnvironViewModel) {
     val sessions by vm.sessions.collectAsStateWithLifecycle()
@@ -132,16 +135,23 @@ fun SessionsScreen(vm: EnvironViewModel) {
                     ) {
                         Icon(Icons.Default.FiberManualRecord, contentDescription = null)
                         Spacer(Modifier.width(6.dp))
-                        Text("Start Recording Session")
+                        Text("Start Recording Session", maxLines = 1, softWrap = false)
                     }
                 } else {
-                    Text("Recording Session #$activeId (${if (isPaused) "PAUSED" else "ACTIVE"})", style = MonoReadoutMedium, color = AlertCoral)
+                    Text(
+                        "Recording Session #$activeId (${if (isPaused) "PAUSED" else "ACTIVE"})",
+                        style = MonoReadoutMedium,
+                        color = AlertCoral,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                     Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Button(onClick = { vm.togglePauseSession() }, modifier = Modifier.testTag("pause_session_button")) {
                             Icon(if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause, contentDescription = null)
                             Spacer(Modifier.width(4.dp))
-                            Text(if (isPaused) "Resume" else "Pause")
+                            Text(if (isPaused) "Resume" else "Pause", maxLines = 1, softWrap = false)
                         }
                         Button(
                             onClick = { vm.stopSession() },
@@ -150,14 +160,13 @@ fun SessionsScreen(vm: EnvironViewModel) {
                         ) {
                             Icon(Icons.Default.Stop, contentDescription = null)
                             Spacer(Modifier.width(4.dp))
-                            Text("Stop & Save")
+                            Text("Stop & Save", maxLines = 1, softWrap = false)
                         }
                     }
                 }
             }
         }
 
-        // Synchronized Playback Engine UI
         if (playback.frames.isNotEmpty()) {
             val frame = playback.currentFrame
             item {
@@ -179,15 +188,20 @@ fun SessionsScreen(vm: EnvironViewModel) {
                             )
                         }
                         Spacer(Modifier.height(6.dp))
-                        Text(
-                            "Frame ${playback.currentIndex + 1}/${playback.frames.size} • ${fmt.format(Date(frame.timestampMs))}",
-                            style = MonoReadoutSmall,
-                            color = TelemetryCyan
+                        FixedMetricRow(
+                            label = "Frame",
+                            value = "${playback.currentIndex + 1}/${playback.frames.size} (${fmt.format(Date(frame.timestampMs)).takeLast(8)})",
+                            valueColor = TelemetryCyan
                         )
-                        Text(
-                            "P:${"%.1f".format(frame.orientation.pitchDeg)}° R:${"%.1f".format(frame.orientation.rollDeg)}° | |a|=${"%.2f".format(frame.accelMagnitude)} m/s² | |B|=${"%.1f".format(frame.magneticMagnitudeUt)} µT | Peak ${"%.1f".format(frame.dominantHz)} Hz",
-                            style = MonoReadoutSmall,
-                            color = TextPrimary
+                        FixedMetricRow(
+                            label = "Pitch / Roll",
+                            value = "${"%.1f".format(frame.orientation.pitchDeg)}° / ${"%.1f".format(frame.orientation.rollDeg)}°",
+                            valueColor = TextPrimary
+                        )
+                        FixedMetricRow(
+                            label = "|a| / |B| / Peak",
+                            value = "${"%.2f".format(frame.accelMagnitude)} • ${"%.1f".format(frame.magneticMagnitudeUt)} µT • ${"%.1f".format(frame.dominantHz)} Hz",
+                            valueColor = TextSecondary
                         )
                     }
                     Slider(
@@ -195,31 +209,28 @@ fun SessionsScreen(vm: EnvironViewModel) {
                         onValueChange = { vm.scrubPlayback(it.toInt()) },
                         valueRange = 0f..(playback.frames.lastIndex.coerceAtLeast(1)).toFloat()
                     )
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Button(onClick = { vm.togglePlaybackPlaying() }, modifier = Modifier.testTag("playback_toggle_button")) {
                             Icon(if (playback.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = null)
                             Spacer(Modifier.width(4.dp))
-                            Text(if (playback.isPlaying) "Pause" else "Play")
+                            Text(if (playback.isPlaying) "Pause" else "Play", maxLines = 1, softWrap = false)
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            listOf(0.5f, 1f, 2f, 4f).forEach { spd ->
-                                FilterChip(
-                                    selected = playback.speedMultiplier == spd,
-                                    onClick = { vm.setPlaybackSpeed(spd) },
-                                    label = { Text("${spd}x") }
-                                )
-                            }
+                        listOf(0.5f, 1f, 2f, 4f).forEach { spd ->
+                            FilterChip(
+                                selected = playback.speedMultiplier == spd,
+                                onClick = { vm.setPlaybackSpeed(spd) },
+                                label = { Text("${spd}x", maxLines = 1, softWrap = false) }
+                            )
                         }
                     }
                 }
             }
         }
 
-        // Session Comparison Card
         val sA = sessions.firstOrNull { it.id == compareIds.first }
         val sB = sessions.firstOrNull { it.id == compareIds.second }
         if (sA != null && sB != null) {
@@ -228,11 +239,11 @@ fun SessionsScreen(vm: EnvironViewModel) {
                     title = "Session Comparison",
                     evidence = EvidenceCategory.DERIVED,
                     accentColor = MagneticAmber,
-                    trailing = { OutlinedButton(onClick = { compareIds = null to null }) { Text("Clear") } }
+                    trailing = { OutlinedButton(onClick = { compareIds = null to null }) { Text("Clear", maxLines = 1, softWrap = false) } }
                 ) {
-                    Text("A: ${sA.name} (${sA.profileName}) — ${sA.sampleCount} samples, ${sA.anomalyCount} anomalies", style = MonoReadoutSmall, color = TelemetryCyan)
-                    Text("B: ${sB.name} (${sB.profileName}) — ${sB.sampleCount} samples, ${sB.anomalyCount} anomalies", style = MonoReadoutSmall, color = MagneticAmber)
-                    Text("Sample Δ: ${sB.sampleCount - sA.sampleCount} | Anomaly Δ: ${sB.anomalyCount - sA.anomalyCount}", style = MonoReadoutSmall, color = TextPrimary)
+                    FixedMetricRow("A: ${sA.name} (${sA.profileName})", "${sA.sampleCount} smp / ${sA.anomalyCount} anom", TelemetryCyan)
+                    FixedMetricRow("B: ${sB.name} (${sB.profileName})", "${sB.sampleCount} smp / ${sB.anomalyCount} anom", MagneticAmber)
+                    FixedMetricRow("Delta (B - A)", "${sB.sampleCount - sA.sampleCount} smp / ${sB.anomalyCount - sA.anomalyCount} anom", TextPrimary)
                 }
             }
         }
@@ -248,26 +259,24 @@ fun SessionsScreen(vm: EnvironViewModel) {
                     }
                 }
             ) {
-                Text("Profile: ${sess.profileName} | Mode: ${sess.samplingMode.label}", style = MonoReadoutSmall, color = TelemetryCyan)
-                Text(
-                    "Started: ${fmt.format(Date(sess.startedAtMs))} | Samples: ${sess.sampleCount} | Anomalies: ${sess.anomalyCount}",
-                    style = MonoReadoutSmall,
-                    color = TextSecondary
-                )
+                FixedMetricRow("Profile / Mode", "${sess.profileName} • ${sess.samplingMode.label}", TelemetryCyan)
+                FixedMetricRow("Started", fmt.format(Date(sess.startedAtMs)), TextSecondary)
+                FixedMetricRow("Samples / Anomalies", "${sess.sampleCount} / ${sess.anomalyCount}", TextSecondary)
                 if (sess.notes.isNotBlank()) {
-                    Text(sess.notes, style = MaterialTheme.typography.bodySmall, color = TextPrimary)
+                    Spacer(Modifier.height(2.dp))
+                    Text(sess.notes, style = MaterialTheme.typography.bodySmall, color = TextPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedButton(onClick = { vm.loadSessionPlayback(sess) }, modifier = Modifier.testTag("replay_session_${sess.id}")) {
-                        Text("Replay")
+                        Text("Replay", maxLines = 1, softWrap = false)
                     }
                     OutlinedButton(
                         onClick = {
                             compareIds = if (compareIds.first == null) sess.id to null else compareIds.first to sess.id
                         }
                     ) {
-                        Text(if (compareIds.first == sess.id) "Pinned A" else "Compare")
+                        Text(if (compareIds.first == sess.id) "Pinned A" else "Compare", maxLines = 1, softWrap = false)
                     }
                 }
             }
@@ -275,6 +284,7 @@ fun SessionsScreen(vm: EnvironViewModel) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ExternalHardwareScreen(vm: EnvironViewModel) {
     val context = LocalContext.current
@@ -305,14 +315,14 @@ fun ExternalHardwareScreen(vm: EnvironViewModel) {
             ) {
                 Text(statusMsg, style = MonoReadoutSmall, color = TelemetryCyan)
                 Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Button(
                         onClick = { vm.hardwareRegistry.scanUsbDevices() },
                         modifier = Modifier.testTag("scan_usb_button")
                     ) {
                         Icon(Icons.Default.Usb, contentDescription = null)
                         Spacer(Modifier.width(4.dp))
-                        Text("Scan USB OTG")
+                        Text("Scan USB OTG", maxLines = 1, softWrap = false)
                     }
                     OutlinedButton(
                         onClick = {
@@ -328,7 +338,7 @@ fun ExternalHardwareScreen(vm: EnvironViewModel) {
                     ) {
                         Icon(Icons.Default.BluetoothSearching, contentDescription = null)
                         Spacer(Modifier.width(4.dp))
-                        Text(if (isScanningBle) "Stop BLE" else "Scan BLE")
+                        Text(if (isScanningBle) "Stop BLE" else "Scan BLE", maxLines = 1, softWrap = false)
                     }
                 }
                 Spacer(Modifier.height(8.dp))
@@ -351,7 +361,7 @@ fun ExternalHardwareScreen(vm: EnvironViewModel) {
                 } else {
                     devices.forEach { d ->
                         Text("${d.name} (${d.transport})", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
-                        Text("${d.capabilityType} | Units: ${d.units}", style = MonoReadoutSmall, color = TelemetryCyan)
+                        FixedMetricRow("Type / Units", "${d.capabilityType} (${d.units})", TelemetryCyan)
                         Text(d.latestReadingText, style = MonoReadoutSmall, color = TextSecondary)
                         Text(d.limitations, style = MaterialTheme.typography.bodySmall, color = TextMuted)
                         Spacer(Modifier.height(8.dp))
@@ -367,7 +377,7 @@ fun ExternalHardwareScreen(vm: EnvironViewModel) {
             ) {
                 vm.hardwareRegistry.plugins.forEach { plugin ->
                     Text(plugin.capabilityName, style = MaterialTheme.typography.titleSmall, color = TextPrimary)
-                    Text("Transports: ${plugin.supportedTransports.joinToString()} | Units: ${plugin.units}", style = MonoReadoutSmall, color = TelemetryCyan)
+                    FixedMetricRow("Transports / Units", "${plugin.supportedTransports.joinToString()} • ${plugin.units}", TelemetryCyan)
                     Text(plugin.limitations, style = MaterialTheme.typography.bodySmall, color = TextMuted)
                     Spacer(Modifier.height(6.dp))
                 }
@@ -376,6 +386,7 @@ fun ExternalHardwareScreen(vm: EnvironViewModel) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ReportsAndDiagnosticsScreen(vm: EnvironViewModel) {
     val sessions by vm.sessions.collectAsStateWithLifecycle()
@@ -395,11 +406,13 @@ fun ReportsAndDiagnosticsScreen(vm: EnvironViewModel) {
                 evidence = EvidenceCategory.MEASURED,
                 accentColor = TelemetryCyan
             ) {
-                Text("App Heap Used: ${"%.1f".format(diagnostics.appMemoryMb)} / ${"%.0f".format(diagnostics.maxHeapMb)} MB", style = MonoReadoutSmall, color = TextPrimary)
-                Text("Active Hardware Sensors: ${diagnostics.activeSensorCount} | Aggregate Rate: ${"%.1f".format(diagnostics.aggregateSampleRateHz)} Hz", style = MonoReadoutSmall, color = TelemetryCyan)
-                Text("Processing Latency: ${"%.2f".format(diagnostics.processingLatencyMs)} ms | Dropped Samples: ${diagnostics.droppedSamplesTotal}", style = MonoReadoutSmall, color = TextSecondary)
-                Text("DB Write Queue Depth: ${diagnostics.dbWriteQueueDepth} | Foreground Service: ${if (diagnostics.foregroundServiceRunning) "Running" else "Off"}", style = MonoReadoutSmall, color = TextSecondary)
-                Text("Thermal State: ${diagnostics.thermalState} | Mode: ${diagnostics.samplingMode.label}", style = MonoReadoutSmall, color = MagneticAmber)
+                FixedMetricRow("App Heap Used", "${"%.1f".format(diagnostics.appMemoryMb)} / ${"%.0f".format(diagnostics.maxHeapMb)} MB", TextPrimary)
+                FixedMetricRow("Active Sensors", "${diagnostics.activeSensorCount}", TelemetryCyan)
+                FixedMetricRow("Aggregate Rate", "${"%.1f".format(diagnostics.aggregateSampleRateHz)} Hz", TelemetryCyan)
+                FixedMetricRow("Processing Latency", "${"%.2f".format(diagnostics.processingLatencyMs)} ms", TextSecondary)
+                FixedMetricRow("Dropped Samples", "${diagnostics.droppedSamplesTotal}", TextSecondary)
+                FixedMetricRow("DB Queue / Service", "${diagnostics.dbWriteQueueDepth} / ${if (diagnostics.foregroundServiceRunning) "Running" else "Off"}", TextSecondary)
+                FixedMetricRow("Thermal / Sampling", "${diagnostics.thermalState} • ${diagnostics.samplingMode.label}", MagneticAmber)
             }
         }
 
@@ -413,11 +426,11 @@ fun ReportsAndDiagnosticsScreen(vm: EnvironViewModel) {
                         Button(onClick = { vm.shareLastExport() }, modifier = Modifier.testTag("share_export_button")) {
                             Icon(Icons.Default.Share, contentDescription = null)
                             Spacer(Modifier.width(4.dp))
-                            Text("Share")
+                            Text("Share", maxLines = 1, softWrap = false)
                         }
                     }
                 ) {
-                    Text("${res.formatLabel}: ${res.file.name} (${res.byteCount} bytes)", style = MonoReadoutSmall, color = NominalGreen)
+                    FixedMetricRow(res.formatLabel, "${res.file.name} (${res.byteCount} B)", NominalGreen)
                 }
             }
         }
@@ -432,17 +445,18 @@ fun ReportsAndDiagnosticsScreen(vm: EnvironViewModel) {
                     Text("Record an observation session in Sessions or Overview to export CSV, JSON, PDF reports, or ZIP packages.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                 } else {
                     sessions.forEach { sess ->
-                        Text("${sess.name} (${sess.sampleCount} frames)", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                        Text("${sess.name} (${sess.sampleCount} frames)", style = MaterialTheme.typography.titleSmall, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Spacer(Modifier.height(4.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             listOf("CSV", "JSON", "PDF", "ZIP").forEach { fmt ->
                                 OutlinedButton(
                                     onClick = { vm.exportSession(sess.id, fmt) },
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                                     modifier = Modifier.testTag("export_${fmt.lowercase()}_${sess.id}")
                                 ) {
                                     Icon(Icons.Default.Download, contentDescription = null)
-                                    Spacer(Modifier.width(2.dp))
-                                    Text(fmt)
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(fmt, maxLines = 1, softWrap = false)
                                 }
                             }
                         }
@@ -484,7 +498,7 @@ fun SettingsScreen(vm: EnvironViewModel) {
                             onClick = {
                                 scope.launch { vm.settingsRepository.update { it.copy(samplingMode = mode) } }
                             },
-                            label = { Text(mode.label) }
+                            label = { Text(mode.label, maxLines = 1, softWrap = false) }
                         )
                     }
                 }
@@ -496,7 +510,7 @@ fun SettingsScreen(vm: EnvironViewModel) {
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                         Text("Background Foreground Monitoring", style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
                         Text("Shows persistent notification while a session is active.", style = MaterialTheme.typography.bodySmall, color = TextMuted)
                     }
@@ -518,19 +532,19 @@ fun SettingsScreen(vm: EnvironViewModel) {
 
         item {
             InstrumentCard(title = "Anomaly & DSP Sensitivity", accentColor = MagneticAmber) {
-                Text("Anomaly Z-Score Threshold: ${"%.1f".format(settings.anomalyZThreshold)}σ", style = MonoReadoutSmall, color = MagneticAmber)
+                FixedMetricRow("Anomaly Z-Score Threshold", "${"%.1f".format(settings.anomalyZThreshold)}σ", MagneticAmber)
                 Slider(
                     value = settings.anomalyZThreshold,
                     onValueChange = { z -> scope.launch { vm.settingsRepository.update { it.copy(anomalyZThreshold = z) } } },
                     valueRange = 1.8f..4.5f
                 )
-                Text("Audio Sample Rate: ${settings.audioSampleRateHz} Hz", style = MonoReadoutSmall, color = TextSecondary)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FixedMetricRow("Audio Sample Rate", "${settings.audioSampleRateHz} Hz", TextSecondary)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(16000, 22050, 44100).forEach { rate ->
                         FilterChip(
                             selected = settings.audioSampleRateHz == rate,
                             onClick = { scope.launch { vm.settingsRepository.update { it.copy(audioSampleRateHz = rate) } } },
-                            label = { Text("${rate / 1000} kHz") }
+                            label = { Text("${rate / 1000} kHz", maxLines = 1, softWrap = false) }
                         )
                     }
                 }
@@ -544,7 +558,7 @@ fun SettingsScreen(vm: EnvironViewModel) {
                         FilterChip(
                             selected = settings.aiProvider == p,
                             onClick = { scope.launch { vm.settingsRepository.update { it.copy(aiProvider = p) } } },
-                            label = { Text(p.label) }
+                            label = { Text(p.label, maxLines = 1, softWrap = false) }
                         )
                     }
                 }
@@ -554,7 +568,7 @@ fun SettingsScreen(vm: EnvironViewModel) {
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                         Text("Explicit Cloud AI Consent", style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
                         Text("Required before sending structured telemetry summaries to Gemini or custom endpoint.", style = MaterialTheme.typography.bodySmall, color = TextMuted)
                     }
@@ -586,14 +600,14 @@ fun SettingsScreen(vm: EnvironViewModel) {
         item {
             InstrumentCard(title = "Appearance, External Reference & Data Governance", accentColor = NominalGreen) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Dark Observatory Theme", style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
+                    Text("Dark Observatory Theme", style = MaterialTheme.typography.bodyMedium, color = TextPrimary, modifier = Modifier.weight(1f).padding(end = 8.dp))
                     Switch(
                         checked = settings.darkTheme,
                         onCheckedChange = { d -> scope.launch { vm.settingsRepository.update { it.copy(darkTheme = d) } } }
                     )
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                         Text("External Open-Meteo Pressure Reference", style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
                         Text("Fetches regional surface pressure when Location is active.", style = MaterialTheme.typography.bodySmall, color = TextMuted)
                     }
@@ -603,30 +617,30 @@ fun SettingsScreen(vm: EnvironViewModel) {
                     )
                 }
                 Spacer(Modifier.height(8.dp))
-                Text("Retention Policy: ${settings.retentionDays} days", style = MonoReadoutSmall, color = TextSecondary)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FixedMetricRow("Retention Policy", "${settings.retentionDays} days", TextSecondary)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(7, 30, 90, 365).forEach { days ->
                         FilterChip(
                             selected = settings.retentionDays == days,
                             onClick = { scope.launch { vm.settingsRepository.update { it.copy(retentionDays = days) } } },
-                            label = { Text("${days}d") }
+                            label = { Text("${days}d", maxLines = 1, softWrap = false) }
                         )
                     }
                 }
                 Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedButton(
                         onClick = { vm.restoreDefaultSettings() },
                         modifier = Modifier.testTag("restore_defaults_button")
                     ) {
-                        Text("Restore Defaults")
+                        Text("Restore Defaults", maxLines = 1, softWrap = false)
                     }
                     Button(
                         onClick = { showWipeConfirm = true },
                         colors = ButtonDefaults.buttonColors(containerColor = AlertCoral),
                         modifier = Modifier.testTag("wipe_data_button")
                     ) {
-                        Text("Delete All Data")
+                        Text("Delete All Data", maxLines = 1, softWrap = false)
                     }
                 }
             }

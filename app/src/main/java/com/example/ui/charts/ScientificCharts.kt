@@ -3,18 +3,22 @@ package com.example.ui.charts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -30,6 +34,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.core.dsp.SpectrumResult
 import com.example.core.model.AnomalySeverity
@@ -70,40 +76,118 @@ fun InstrumentCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
+            val isNarrow = maxWidth < 230.dp
+            Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Box(
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
-                            .width(3.dp)
-                            .height(16.dp)
-                            .background(accentColor, RoundedCornerShape(2.dp))
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = title.uppercase(),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = TextPrimary
-                    )
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (evidence != null) {
-                        EvidenceBadge(evidence)
-                        Spacer(Modifier.width(6.dp))
+                            .weight(1f)
+                            .padding(end = 6.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(3.dp)
+                                .height(16.dp)
+                                .background(accentColor, RoundedCornerShape(2.dp))
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = title.uppercase(),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = TextPrimary,
+                                maxLines = if (isNarrow) 1 else 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (evidence != null && (isNarrow || trailing != null)) {
+                                Spacer(Modifier.height(3.dp))
+                                EvidenceBadge(evidence)
+                            }
+                        }
                     }
-                    if (trailing != null) trailing()
+                    if (!isNarrow && evidence != null && trailing == null) {
+                        EvidenceBadge(evidence)
+                    } else if (trailing != null) {
+                        Box(contentAlignment = Alignment.CenterEnd) {
+                            trailing()
+                        }
+                    }
                 }
+                Spacer(Modifier.height(10.dp))
+                content()
             }
-            Spacer(Modifier.height(10.dp))
-            content()
         }
+    }
+}
+
+@Composable
+fun FixedMetricRow(
+    label: String,
+    value: String,
+    valueColor: Color = TextPrimary,
+    labelColor: Color = TextSecondary,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 20.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = labelColor,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 8.dp)
+        )
+        Text(
+            text = value,
+            style = MonoReadoutSmall,
+            color = valueColor,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.End
+        )
+    }
+}
+
+@Composable
+fun FixedMetricCell(
+    label: String,
+    value: String,
+    valueColor: Color = TextPrimary,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = TextMuted,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = value,
+            style = MonoReadoutSmall,
+            color = valueColor,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -124,6 +208,8 @@ fun EvidenceBadge(category: EvidenceCategory) {
             text = category.label,
             style = MaterialTheme.typography.labelSmall,
             color = color,
+            maxLines = 1,
+            softWrap = false,
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
         )
     }
@@ -168,11 +254,17 @@ fun MultiChannelWaveformChart(
         Box(
             modifier = modifier
                 .fillMaxWidth()
-                .height(130.dp)
+                .height(171.dp)
                 .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp)),
             contentAlignment = Alignment.Center
         ) {
-            Text("Waiting for live samples ($unit)...", style = MaterialTheme.typography.bodySmall, color = TextMuted)
+            Text(
+                text = "Waiting for live samples ($unit)...",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
         return
     }
@@ -192,29 +284,42 @@ fun MultiChannelWaveformChart(
 
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(20.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                nonEmpty.forEach { s ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(8.dp).background(s.color, RoundedCornerShape(2.dp)))
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            text = "${s.label}: ${"%.2f".format(s.values.last())}",
-                            style = MonoReadoutSmall,
-                            color = TextSecondary
-                        )
-                    }
+            nonEmpty.forEach { s ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Box(Modifier.size(8.dp).background(s.color, RoundedCornerShape(2.dp)))
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = "${s.label}:${"%.2f".format(s.values.last())}",
+                        style = MonoReadoutSmall,
+                        color = TextSecondary,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
-            Text(
-                text = "${"%.1f".format(minVal)}..${"%.1f".format(maxVal)} $unit",
-                style = MonoReadoutSmall,
-                color = TextMuted
-            )
         }
-        Spacer(Modifier.height(6.dp))
+        Text(
+            text = "Span ${"%.2f".format(minVal)} .. ${"%.2f".format(maxVal)} $unit",
+            style = MonoReadoutSmall,
+            color = TextMuted,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(18.dp)
+        )
+        Spacer(Modifier.height(8.dp))
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
@@ -223,7 +328,6 @@ fun MultiChannelWaveformChart(
         ) {
             val w = size.width
             val h = size.height
-            // Grid lines
             for (g in 1..3) {
                 val gy = h * g / 4f
                 drawLine(BezelBorder, Offset(0f, gy), Offset(w, gy), strokeWidth = 1f)
@@ -255,32 +359,45 @@ fun SpectrumPlotChart(
         Box(
             modifier = modifier
                 .fillMaxWidth()
-                .height(140.dp)
+                .height(177.dp)
                 .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp)),
             contentAlignment = Alignment.Center
         ) {
-            Text("Collecting samples for FFT spectrum...", style = MaterialTheme.typography.bodySmall, color = TextMuted)
+            Text(
+                text = "Collecting samples for FFT spectrum...",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
         return
     }
     val mags = spectrum.magnitudes
     val maxMag = max(1e-4f, spectrum.dominantMagnitude * 1.15f)
     Column(modifier = modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                "Peak: ${"%.2f".format(spectrum.dominantFrequencyHz)} Hz (${"%.3f".format(spectrum.dominantMagnitude)} $unit)",
-                style = MonoReadoutSmall,
-                color = accentColor
-            )
-            Text(
-                "Nyquist: ${"%.1f".format(spectrum.nyquistHz)} Hz | Δf=${"%.2f".format(spectrum.frequencyResolutionHz)} Hz",
-                style = MonoReadoutSmall,
-                color = TextMuted
-            )
-        }
+        Text(
+            text = "Peak: ${"%.2f".format(spectrum.dominantFrequencyHz)} Hz (${"%.3f".format(spectrum.dominantMagnitude)} $unit)",
+            style = MonoReadoutSmall,
+            color = accentColor,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(18.dp)
+        )
+        Text(
+            text = "Nyquist: ${"%.1f".format(spectrum.nyquistHz)} Hz | Δf=${"%.2f".format(spectrum.frequencyResolutionHz)} Hz",
+            style = MonoReadoutSmall,
+            color = TextMuted,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(18.dp)
+        )
         Spacer(Modifier.height(6.dp))
         Canvas(
             modifier = Modifier
@@ -305,7 +422,6 @@ fun SpectrumPlotChart(
             }
             drawPath(path, color = accentColor, style = Stroke(width = 2.2f))
 
-            // Highlight top peaks
             spectrum.peaks.take(3).forEach { pk ->
                 val x = w * (pk.frequencyHz / max(0.1f, spectrum.nyquistHz)).coerceIn(0f, 1f)
                 val y = h - (pk.magnitude / maxMag).coerceIn(0f, 1f) * (h - 10f) - 4f
@@ -325,18 +441,45 @@ fun SpectrogramWaterfallChart(
         Box(
             modifier = modifier
                 .fillMaxWidth()
-                .height(120.dp)
+                .height(142.dp)
                 .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp)),
             contentAlignment = Alignment.Center
         ) {
-            Text("Waiting for STFT spectrogram frames...", style = MaterialTheme.typography.bodySmall, color = TextMuted)
+            Text(
+                text = "Waiting for STFT spectrogram frames...",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
         return
     }
     Column(modifier = modifier.fillMaxWidth()) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("0 Hz -> ${"%.0f".format(nyquistHz)} Hz", style = MonoReadoutSmall, color = TextMuted)
-            Text("${slices.size} STFT frames", style = MonoReadoutSmall, color = TextMuted)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(18.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "0 Hz -> ${"%.0f".format(nyquistHz)} Hz",
+                style = MonoReadoutSmall,
+                color = TextMuted,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = "${slices.size} STFT frames",
+                style = MonoReadoutSmall,
+                color = TextMuted,
+                maxLines = 1,
+                softWrap = false,
+                textAlign = TextAlign.End
+            )
         }
         Spacer(Modifier.height(4.dp))
         Canvas(
@@ -441,56 +584,83 @@ fun CorrelationHeatmapChart(
         Box(
             modifier = modifier
                 .fillMaxWidth()
-                .height(120.dp)
+                .height(150.dp)
                 .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp)),
             contentAlignment = Alignment.Center
         ) {
-            Text("Collecting samples across >= 2 sensors for correlation matrix...", style = MaterialTheme.typography.bodySmall, color = TextMuted)
+            Text(
+                text = "Collecting samples across >= 2 sensors for correlation matrix...",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextMuted,
+                modifier = Modifier.padding(horizontal = 12.dp)
+            )
         }
         return
     }
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        // Header Row
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            Spacer(Modifier.weight(1.1f))
-            data.labels.forEach { lbl ->
-                Text(
-                    text = lbl.take(5),
-                    style = MonoReadoutSmall,
-                    color = TextSecondary,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-        data.labels.forEachIndexed { rIdx, rowLabel ->
+    val rowLabelWidth = 68.dp
+    val cellWidth = 54.dp
+    val cellHeight = 30.dp
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = rowLabel.take(6),
-                    style = MonoReadoutSmall,
-                    color = TextSecondary,
-                    modifier = Modifier.weight(1.1f)
-                )
-                data.matrix[rIdx].forEachIndexed { cIdx, rVal ->
-                    val bgColor = when {
-                        rIdx == cIdx -> TelemetryCyan.copy(alpha = 0.28f)
-                        rVal >= 0f -> NominalGreen.copy(alpha = (rVal * 0.72f).coerceIn(0.06f, 0.75f))
-                        else -> AlertCoral.copy(alpha = ((-rVal) * 0.72f).coerceIn(0.06f, 0.75f))
-                    }
-                    Surface(
-                        color = bgColor,
-                        shape = RoundedCornerShape(4.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(
-                            text = "${"%.2f".format(rVal)}",
-                            style = MonoReadoutSmall,
-                            color = TextPrimary,
-                            modifier = Modifier.padding(vertical = 6.dp, horizontal = 2.dp)
-                        )
+                Spacer(Modifier.width(rowLabelWidth))
+                data.labels.forEach { lbl ->
+                    Text(
+                        text = lbl.take(6),
+                        style = MonoReadoutSmall,
+                        color = TextSecondary,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.width(cellWidth)
+                    )
+                }
+            }
+            data.labels.forEachIndexed { rIdx, rowLabel ->
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = rowLabel.take(8),
+                        style = MonoReadoutSmall,
+                        color = TextSecondary,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.width(rowLabelWidth)
+                    )
+                    data.matrix[rIdx].forEachIndexed { cIdx, rVal ->
+                        val bgColor = when {
+                            rIdx == cIdx -> TelemetryCyan.copy(alpha = 0.28f)
+                            rVal >= 0f -> NominalGreen.copy(alpha = (rVal * 0.72f).coerceIn(0.06f, 0.75f))
+                            else -> AlertCoral.copy(alpha = ((-rVal) * 0.72f).coerceIn(0.06f, 0.75f))
+                        }
+                        Surface(
+                            color = bgColor,
+                            shape = RoundedCornerShape(4.dp),
+                            modifier = Modifier
+                                .width(cellWidth)
+                                .height(cellHeight)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = "${"%+.2f".format(rVal)}",
+                                    style = MonoReadoutSmall,
+                                    color = TextPrimary,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -509,19 +679,48 @@ fun HistogramDistributionChart(
         Box(
             modifier = modifier
                 .fillMaxWidth()
-                .height(120.dp)
+                .height(142.dp)
                 .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp)),
             contentAlignment = Alignment.Center
         ) {
-            Text("Collecting distribution samples ($unit)...", style = MaterialTheme.typography.bodySmall, color = TextMuted)
+            Text(
+                text = "Collecting distribution samples ($unit)...",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
         return
     }
     val maxFrac = max(0.05f, bins.maxOf { it.fraction })
     Column(modifier = modifier.fillMaxWidth()) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Min ${"%.2f".format(bins.first().startVal)} $unit", style = MonoReadoutSmall, color = TextMuted)
-            Text("Max ${"%.2f".format(bins.last().endVal)} $unit", style = MonoReadoutSmall, color = TextMuted)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(18.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Min ${"%.2f".format(bins.first().startVal)} $unit",
+                style = MonoReadoutSmall,
+                color = TextMuted,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = "Max ${"%.2f".format(bins.last().endVal)} $unit",
+                style = MonoReadoutSmall,
+                color = TextMuted,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.End,
+                modifier = Modifier.weight(1f)
+            )
         }
         Spacer(Modifier.height(4.dp))
         Canvas(
@@ -551,7 +750,18 @@ fun CorrelogramChart(
     bestLag: Int,
     modifier: Modifier = Modifier
 ) {
-    if (lags.isEmpty()) return
+    if (lags.isEmpty()) {
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .height(110.dp)
+                .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            Text("Awaiting lag window...", style = MaterialTheme.typography.bodySmall, color = TextMuted)
+        }
+        return
+    }
     Canvas(
         modifier = modifier
             .fillMaxWidth()
@@ -591,7 +801,18 @@ fun PhaseScatterChart(
     labelB: String,
     modifier: Modifier = Modifier
 ) {
-    if (points.size < 4) return
+    if (points.size < 4) {
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .height(152.dp)
+                .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            Text("Awaiting scatter samples...", style = MaterialTheme.typography.bodySmall, color = TextMuted)
+        }
+        return
+    }
     val minX = points.minOf { it.first }
     val maxX = points.maxOf { it.first }
     val minY = points.minOf { it.second }
@@ -600,9 +821,32 @@ fun PhaseScatterChart(
     val spanY = (maxY - minY).coerceAtLeast(1e-4f)
 
     Column(modifier = modifier.fillMaxWidth()) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("X: $labelA", style = MonoReadoutSmall, color = TelemetryCyan)
-            Text("Y: $labelB", style = MonoReadoutSmall, color = MagneticAmber)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(18.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "X: $labelA",
+                style = MonoReadoutSmall,
+                color = TelemetryCyan,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = "Y: $labelB",
+                style = MonoReadoutSmall,
+                color = MagneticAmber,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.End,
+                modifier = Modifier.weight(1f)
+            )
         }
         Spacer(Modifier.height(4.dp))
         Canvas(
@@ -618,7 +862,6 @@ fun PhaseScatterChart(
                 val y = h - (((py - minY) / spanY).coerceIn(0f, 1f) * (h - 16f) + 8f)
                 drawCircle(TelemetryCyan.copy(alpha = 0.72f), radius = 3.5f, center = Offset(x, y))
             }
-            // Linear regression fit line
             val yStartVal = slope * minX + intercept
             val yEndVal = slope * maxX + intercept
             val y1 = h - (((yStartVal - minY) / spanY).coerceIn(0f, 1f) * (h - 16f) + 8f)
@@ -640,22 +883,45 @@ fun CoherenceSpectrumChart(
         Box(
             modifier = modifier
                 .fillMaxWidth()
-                .height(110.dp)
+                .height(132.dp)
                 .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp)),
             contentAlignment = Alignment.Center
         ) {
-            Text("Awaiting multi-segment coherence window...", style = MaterialTheme.typography.bodySmall, color = TextMuted)
+            Text(
+                text = "Awaiting multi-segment coherence window...",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
         return
     }
     Column(modifier = modifier.fillMaxWidth()) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(18.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Text(
-                text = "Peak Coherence C²=${"%.2f".format(peakVal)} @ ${peakFreqHz?.let { "${"%.1f".format(it)} Hz" } ?: "--"}",
+                text = "Peak C²=${"%.2f".format(peakVal)} @ ${peakFreqHz?.let { "${"%.1f".format(it)} Hz" } ?: "--"}",
                 style = MonoReadoutSmall,
-                color = AcousticViolet
+                color = AcousticViolet,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
             )
-            Text("0..${"%.0f".format(freqs.last())} Hz", style = MonoReadoutSmall, color = TextMuted)
+            Text(
+                text = "0..${"%.0f".format(freqs.last())} Hz",
+                style = MonoReadoutSmall,
+                color = TextMuted,
+                maxLines = 1,
+                softWrap = false,
+                textAlign = TextAlign.End
+            )
         }
         Spacer(Modifier.height(4.dp))
         Canvas(
@@ -688,11 +954,17 @@ fun OctaveBandBarChart(
         Box(
             modifier = modifier
                 .fillMaxWidth()
-                .height(110.dp)
+                .height(130.dp)
                 .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp)),
             contentAlignment = Alignment.Center
         ) {
-            Text("Start live mic to display 9-band ISO octave levels...", style = MaterialTheme.typography.bodySmall, color = TextMuted)
+            Text(
+                text = "Start live mic to display 9-band ISO octave levels...",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
         return
     }
@@ -718,9 +990,22 @@ fun OctaveBandBarChart(
             }
         }
         Spacer(Modifier.height(4.dp))
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             bands.forEach { b ->
-                Text(b.label, style = MonoReadoutSmall, color = TextMuted)
+                Text(
+                    text = b.label,
+                    style = MonoReadoutSmall,
+                    color = TextMuted,
+                    maxLines = 1,
+                    softWrap = false,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
     }

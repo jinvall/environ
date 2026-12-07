@@ -12,10 +12,12 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -43,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -54,6 +57,7 @@ import com.example.core.sensor.SignalChannel
 import com.example.ui.EnvironViewModel
 import com.example.ui.charts.ChartSeries
 import com.example.ui.charts.CompassVectorDial
+import com.example.ui.charts.FixedMetricRow
 import com.example.ui.charts.InstrumentCard
 import com.example.ui.charts.MultiChannelWaveformChart
 import com.example.ui.charts.ScientificExplanationBlock
@@ -116,7 +120,7 @@ fun SensorInventoryScreen(vm: EnvironViewModel) {
     ) {
         item {
             InstrumentCard(
-                title = "Device Capability Report (${cap.totalSensors} Hardware/Virtual Sensors)",
+                title = "Device Capability Report (${cap.totalSensors} Sensors)",
                 evidence = EvidenceCategory.MEASURED,
                 accentColor = TelemetryCyan
             ) {
@@ -168,7 +172,7 @@ fun SensorInventoryScreen(vm: EnvironViewModel) {
                 FilterChip(
                     selected = selectedCategory == null,
                     onClick = { selectedCategory = null },
-                    label = { Text("All (${sensors.size})") }
+                    label = { Text("All (${sensors.size})", maxLines = 1, softWrap = false) }
                 )
                 listOf(
                     SensorCategory.MOTION,
@@ -180,7 +184,7 @@ fun SensorInventoryScreen(vm: EnvironViewModel) {
                     FilterChip(
                         selected = selectedCategory == cat,
                         onClick = { selectedCategory = if (selectedCategory == cat) null else cat },
-                        label = { Text(cat.label) }
+                        label = { Text(cat.label, maxLines = 1, softWrap = false) }
                     )
                 }
             }
@@ -214,54 +218,85 @@ fun SensorInventoryScreen(vm: EnvironViewModel) {
             ) {
                 val isMicSensor = s.permissionRequired == Manifest.permission.RECORD_AUDIO
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 20.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("${s.typeName} • ${s.status.label}", style = MonoReadoutSmall, color = TelemetryCyan)
+                    Text(
+                        text = "${s.typeName} • ${s.status.label}",
+                        style = MonoReadoutSmall,
+                        color = TelemetryCyan,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp)
+                    )
                     Text(
                         text = if (s.effectiveHz > 0.1f) "${"%.1f".format(s.effectiveHz)} Hz" else s.reportingMode,
                         style = MonoReadoutSmall,
-                        color = TextSecondary
+                        color = TextSecondary,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
+                Spacer(Modifier.height(4.dp))
                 if (s.latestValues.isNotEmpty()) {
                     val valueSummary = if (s.category == SensorCategory.AUDIO && s.latestValues.size >= 3) {
-                        "${"%.1f".format(s.latestValues[0])} dBFS • Peak ${"%.0f".format(s.latestValues[1])} Hz • ${"%.1f".format(s.latestValues[2])} dBA*"
+                        "${"%.1f".format(s.latestValues[0])} dBFS • ${"%.0f".format(s.latestValues[1])} Hz • ${"%.1f".format(s.latestValues[2])} dBA*"
                     } else {
                         s.latestValues.joinToString(", ") { "%.3f".format(it) } + " ${s.unit}"
                     }
                     Text(
                         text = valueSummary,
                         style = MonoReadoutMedium,
-                        color = TextPrimary
+                        color = TextPrimary,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.defaultMinSize(minHeight = 24.dp)
                     )
                 } else if (isMicSensor && !hasMicPerm) {
-                    Spacer(Modifier.height(4.dp))
                     Button(
                         onClick = { micPermLauncher.launch(Manifest.permission.RECORD_AUDIO) },
                         modifier = Modifier.testTag("inventory_grant_mic_button")
                     ) {
-                        Text("Grant Mic Permission")
+                        Text("Grant Mic Permission", maxLines = 1, softWrap = false)
                     }
                 } else {
                     Text(
-                        text = if (isMicSensor) "Mic Ready — toggle switch to sample live PCM/dBFS" else "Awaiting event (${s.reportingMode})",
+                        text = if (isMicSensor) "Mic Ready — toggle switch for PCM/dBFS" else "Awaiting event (${s.reportingMode})",
                         style = MaterialTheme.typography.bodySmall,
-                        color = TextMuted
+                        color = TextMuted,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.defaultMinSize(minHeight = 24.dp)
                     )
                 }
 
                 if (s.healthIssues.isNotEmpty()) {
-                    Text("Health: ${s.healthIssues.joinToString("; ")}", style = MonoReadoutSmall, color = MagneticAmber)
+                    Text(
+                        text = "Health: ${s.healthIssues.joinToString("; ")}",
+                        style = MonoReadoutSmall,
+                        color = MagneticAmber,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
 
                 AnimatedVisibility(visible = isExpanded) {
-                    Column(modifier = Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Vendor: ${s.vendor} | v${s.version} | Power: ${s.powerMa} mA", style = MonoReadoutSmall, color = TextSecondary)
-                        Text("Range: ±${s.maxRange} ${s.unit} | Res: ${s.resolution} | MaxHz: ${"%.0f".format(s.maxSupportedHz)}", style = MonoReadoutSmall, color = TextSecondary)
-                        Text("WakeUp: ${s.isWakeUp} | Dynamic: ${s.isDynamic} | Cal: ${s.calibrationStatus}", style = MonoReadoutSmall, color = TextSecondary)
-                        Text("Jitter: ${"%.2f".format(s.jitterMs)} ms | Dropped: ${s.droppedSamples}", style = MonoReadoutSmall, color = TextMuted)
+                    Column(modifier = Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        FixedMetricRow("Vendor / Version", "${s.vendor} (v${s.version})")
+                        FixedMetricRow("Power Draw", "${s.powerMa} mA")
+                        FixedMetricRow("Range / Resolution", "±${s.maxRange} ${s.unit} / ${s.resolution}")
+                        FixedMetricRow("Max Rate / Calibration", "${"%.0f".format(s.maxSupportedHz)} Hz • ${s.calibrationStatus}")
+                        FixedMetricRow("WakeUp / Dynamic", "${s.isWakeUp} / ${s.isDynamic}")
+                        FixedMetricRow("Jitter / Dropped", "${"%.2f".format(s.jitterMs)} ms / ${s.droppedSamples}", valueColor = TextMuted)
                         if (s.historyPreview.size >= 2) {
                             Spacer(Modifier.height(4.dp))
                             MultiChannelWaveformChart(
@@ -342,59 +377,70 @@ fun MotionLabScreen(vm: EnvironViewModel) {
                 evidence = EvidenceCategory.MEASURED,
                 accentColor = TelemetryCyan
             ) {
-                Text(
-                    "Linear Acceleration |a_lin|: ${"%.3f".format(orientation.linearAccelDevice.magnitude())} m/s²",
-                    style = MonoReadoutMedium,
-                    color = TextPrimary
+                FixedMetricRow(
+                    label = "Linear Acceleration |a_lin|",
+                    value = "${"%.3f".format(orientation.linearAccelDevice.magnitude())} m/s²",
+                    valueColor = TextPrimary
                 )
-                Text(
-                    "Gravity Vector |g|: ${"%.3f".format(orientation.gravityDevice.magnitude())} m/s²",
-                    style = MonoReadoutSmall,
-                    color = NominalGreen
+                FixedMetricRow(
+                    label = "Gravity Vector |g|",
+                    value = "${"%.3f".format(orientation.gravityDevice.magnitude())} m/s²",
+                    valueColor = NominalGreen
                 )
-                Text(
-                    "Step Counter: ${stepCount?.toString() ?: "Unavailable on hardware"} | Cadence: ${"%.0f".format(metrology.stepCadenceSpm)} spm | Significant Motion: ${if (lastSigMotion != null) "Triggered" else "Idle"}",
-                    style = MonoReadoutSmall,
-                    color = TextSecondary
+                FixedMetricRow(
+                    label = "Step Counter",
+                    value = stepCount?.toString() ?: "Unavailable",
+                    valueColor = TextSecondary
+                )
+                FixedMetricRow(
+                    label = "Step Cadence",
+                    value = "${"%.0f".format(metrology.stepCadenceSpm)} spm",
+                    valueColor = TextSecondary
+                )
+                FixedMetricRow(
+                    label = "Significant Motion",
+                    value = if (lastSigMotion != null) "Triggered" else "Idle",
+                    valueColor = if (lastSigMotion != null) MagneticAmber else TextMuted
                 )
             }
         }
 
         item {
             InstrumentCard(
-                title = "Kinematics Metrology, ISO Vibration & Hardware Biases",
+                title = "Kinematics Metrology & ISO Vibration",
                 evidence = EvidenceCategory.DERIVED,
                 accentColor = MagneticAmber
             ) {
-                Text(
-                    "Jerk |da/dt|: ${"%.2f".format(metrology.jerkMagMs3)} m/s³ | Peak |a_lin|: ${"%.2f".format(metrology.peakAccelMs2)} m/s²",
-                    style = MonoReadoutSmall,
-                    color = TextPrimary
+                FixedMetricRow("Jerk |da/dt|", "${"%.2f".format(metrology.jerkMagMs3)} m/s³", TextPrimary)
+                FixedMetricRow("Peak |a_lin|", "${"%.2f".format(metrology.peakAccelMs2)} m/s²", TextPrimary)
+                FixedMetricRow(
+                    "ISO Vibration RMS",
+                    "${"%.2f".format(metrology.vibrationVelocityMmS)} mm/s (${metrology.isoVibrationClass})",
+                    MagneticAmber
                 )
-                Text(
-                    "ISO Vibration RMS Velocity: ${"%.2f".format(metrology.vibrationVelocityMmS)} mm/s (${metrology.isoVibrationClass})",
-                    style = MonoReadoutSmall,
-                    color = MagneticAmber
+                FixedMetricRow("Tilt from Vertical", "${"%.1f".format(metrology.tiltFromVerticalDeg)}°", TelemetryCyan)
+                FixedMetricRow("Gravity Deviation Δ|g|", "${"%+.3f".format(metrology.gravityDeviationMs2)} m/s²", TelemetryCyan)
+                FixedMetricRow("Allan σ_A Accel", "${"%.4f".format(metrology.accelAllanDeviation)} m/s²", TextSecondary)
+                FixedMetricRow("Allan σ_A Gyro", "${"%.5f".format(metrology.gyroAllanDeviation)} rad/s", TextSecondary)
+                FixedMetricRow(
+                    "Foldable Hinge Angle",
+                    metrology.hingeAngleDeg?.let { "${"%.1f".format(it)}°" } ?: "Not present",
+                    if (metrology.hingeAngleDeg != null) NominalGreen else TextMuted
                 )
-                Text(
-                    "Tilt from Vertical: ${"%.1f".format(metrology.tiltFromVerticalDeg)}° | Gravity Deviation Δ|g|: ${"%+.3f".format(metrology.gravityDeviationMs2)} m/s²",
-                    style = MonoReadoutSmall,
-                    color = TelemetryCyan
+                FixedMetricRow(
+                    "Factory Accel Bias",
+                    metrology.hardwareAccelBiasMs2?.let { b ->
+                        "(${"%.3f".format(b.x)}, ${"%.3f".format(b.y)}, ${"%.3f".format(b.z)})"
+                    } ?: "Not exposed",
+                    TextMuted
                 )
-                Text(
-                    "Allan Deviation σ_A: Accel=${"%.4f".format(metrology.accelAllanDeviation)} m/s² | Gyro=${"%.5f".format(metrology.gyroAllanDeviation)} rad/s",
-                    style = MonoReadoutSmall,
-                    color = TextSecondary
+                FixedMetricRow(
+                    "Factory Gyro Drift",
+                    metrology.hardwareGyroDriftRadS?.let { d ->
+                        "(${"%.4f".format(d.x)}, ${"%.4f".format(d.y)}, ${"%.4f".format(d.z)})"
+                    } ?: "Not exposed",
+                    TextMuted
                 )
-                metrology.hingeAngleDeg?.let {
-                    Text("Foldable Hinge Angle: ${"%.1f".format(it)}°", style = MonoReadoutSmall, color = NominalGreen)
-                }
-                metrology.hardwareAccelBiasMs2?.let { b ->
-                    Text("Uncalibrated Accel Factory Bias: (${"%.4f".format(b.x)}, ${"%.4f".format(b.y)}, ${"%.4f".format(b.z)}) m/s²", style = MonoReadoutSmall, color = TextMuted)
-                }
-                metrology.hardwareGyroDriftRadS?.let { d ->
-                    Text("Uncalibrated Gyro Drift Estimate: (${"%.5f".format(d.x)}, ${"%.5f".format(d.y)}, ${"%.5f".format(d.z)}) rad/s", style = MonoReadoutSmall, color = TextMuted)
-                }
             }
         }
 
@@ -404,6 +450,7 @@ fun MotionLabScreen(vm: EnvironViewModel) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MagneticLabScreen(vm: EnvironViewModel) {
     val mag by vm.magnetic.collectAsStateWithLifecycle()
@@ -445,57 +492,81 @@ fun MagneticLabScreen(vm: EnvironViewModel) {
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
                         Text(
                             text = if (mag.available) "${"%.2f".format(mag.totalMagnitudeUt)} µT" else "Unavailable",
                             style = MonoReadoutLarge,
-                            color = MagneticAmber
+                            color = MagneticAmber,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Bx=${"%.1f".format(mag.bxUt)}  By=${"%.1f".format(mag.byUt)}  Bz=${"%.1f".format(mag.bzUt)} µT",
+                            text = "Heading ${"%.0f".format(orientation.headingDeg)}° • Dip ${"%.1f".format(mag.inclinationDeg)}°",
                             style = MonoReadoutSmall,
-                            color = TextPrimary
+                            color = TelemetryCyan,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Horizontal: ${"%.1f".format(mag.horizontalUt)} µT | Vertical: ${"%.1f".format(mag.verticalUt)} µT",
+                            text = "Δ|B| ${"%+.2f".format(mag.orientationIndependentDeltaUt)} µT • AC ${(mag.acHumRatio * 100f).toInt()}%",
                             style = MonoReadoutSmall,
-                            color = TextSecondary
+                            color = TextSecondary,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
-                        Text(
-                            text = "Inclination: ${"%.1f".format(mag.inclinationDeg)}° | Heading: ${"%.0f".format(orientation.headingDeg)}°",
-                            style = MonoReadoutSmall,
-                            color = TelemetryCyan
-                        )
-                        Text(
-                            text = "Baseline: ${"%.2f".format(mag.baselineUt)} µT | Δ=${"%+.2f".format(mag.orientationIndependentDeltaUt)} µT | Noise σ=${"%.2f".format(mag.noiseStdUt)}",
-                            style = MonoReadoutSmall,
-                            color = TextSecondary
-                        )
-                        val wmmText = if (mag.expectedEarthFieldUt != null && mag.earthFieldResidualUt != null) {
-                            "WMM Reference: ${"%.1f".format(mag.expectedEarthFieldUt)} µT (Residual ${"%+.1f".format(mag.earthFieldResidualUt)} µT)"
-                        } else {
-                            "WMM Reference: Grant GNSS location for local NOAA geomagnetic comparison"
-                        }
-                        Text(wmmText, style = MonoReadoutSmall, color = NominalGreen)
-                        Text(
-                            text = "Flux Gradient d|B|/dt: ${"%.2f".format(mag.spatialGradientUtPerSec)} µT/s | AC Hum Ratio: ${(mag.acHumRatio * 100f).toInt()}% | σ_A=${"%.3f".format(metrology.magAllanDeviation)} µT",
-                            style = MonoReadoutSmall,
-                            color = TextSecondary
-                        )
-                        mag.systemIronBiasUt?.let { b ->
-                            Text(
-                                text = "System Factory Hard-Iron Bias: (${"%.1f".format(b.x)}, ${"%.1f".format(b.y)}, ${"%.1f".format(b.z)}) µT",
-                                style = MonoReadoutSmall,
-                                color = TextMuted
-                            )
-                        }
                     }
                     CompassVectorDial(
                         headingDeg = orientation.headingDeg,
                         inclinationDeg = mag.inclinationDeg,
-                        magnitudeUt = mag.totalMagnitudeUt
+                        magnitudeUt = mag.totalMagnitudeUt,
+                        modifier = Modifier.size(104.dp)
                     )
                 }
+                Spacer(Modifier.height(8.dp))
+                FixedMetricRow(
+                    label = "Components (Bx, By, Bz)",
+                    value = "${"%.1f".format(mag.bxUt)}, ${"%.1f".format(mag.byUt)}, ${"%.1f".format(mag.bzUt)} µT",
+                    valueColor = TextPrimary
+                )
+                FixedMetricRow(
+                    label = "Horizontal / Vertical",
+                    value = "${"%.1f".format(mag.horizontalUt)} / ${"%.1f".format(mag.verticalUt)} µT",
+                    valueColor = TextSecondary
+                )
+                FixedMetricRow(
+                    label = "Baseline / Noise σ",
+                    value = "${"%.2f".format(mag.baselineUt)} µT / ${"%.2f".format(mag.noiseStdUt)}",
+                    valueColor = TextSecondary
+                )
+                FixedMetricRow(
+                    label = "Flux Gradient / Allan σ_A",
+                    value = "${"%.2f".format(mag.spatialGradientUtPerSec)} µT/s • ${"%.3f".format(metrology.magAllanDeviation)} µT",
+                    valueColor = TextSecondary
+                )
+                FixedMetricRow(
+                    label = "WMM Reference",
+                    value = if (mag.expectedEarthFieldUt != null && mag.earthFieldResidualUt != null) {
+                        "${"%.1f".format(mag.expectedEarthFieldUt)} µT (${"%+.1f".format(mag.earthFieldResidualUt)})"
+                    } else {
+                        "Need GNSS fix"
+                    },
+                    valueColor = NominalGreen
+                )
+                FixedMetricRow(
+                    label = "System Hard-Iron Bias",
+                    value = mag.systemIronBiasUt?.let { b ->
+                        "(${"%.1f".format(b.x)}, ${"%.1f".format(b.y)}, ${"%.1f".format(b.z)}) µT"
+                    } ?: "Not exposed",
+                    valueColor = TextMuted
+                )
             }
         }
 
@@ -505,7 +576,11 @@ fun MagneticLabScreen(vm: EnvironViewModel) {
                 evidence = EvidenceCategory.DERIVED,
                 accentColor = MagneticAmber
             ) {
-                Text("Status: ${mag.calibrationQuality}", style = MonoReadoutSmall, color = if (mag.isCalibratedApplied) NominalGreen else MagneticAmber)
+                FixedMetricRow(
+                    label = "Calibration Quality",
+                    value = mag.calibrationQuality,
+                    valueColor = if (mag.isCalibratedApplied) NominalGreen else MagneticAmber
+                )
                 if (isCalibrating) {
                     Spacer(Modifier.height(6.dp))
                     Text(
@@ -520,29 +595,30 @@ fun MagneticLabScreen(vm: EnvironViewModel) {
                     )
                 }
                 Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Button(
                         onClick = { vm.toggleMagneticCalibration() },
                         colors = ButtonDefaults.buttonColors(containerColor = if (isCalibrating) NominalGreen else MagneticAmber),
                         modifier = Modifier.testTag("mag_calibrate_button")
                     ) {
-                        Text(if (isCalibrating) "Apply Calibration" else "Figure-8 Calibrate")
+                        Text(if (isCalibrating) "Apply Calibration" else "Figure-8 Calibrate", maxLines = 1, softWrap = false)
                     }
                     OutlinedButton(
                         onClick = { vm.resetMagneticBaseline() },
                         modifier = Modifier.testTag("mag_reset_baseline_button")
                     ) {
-                        Text("Zero Baseline")
+                        Text("Zero Baseline", maxLines = 1, softWrap = false)
                     }
                 }
-                if (mag.isCalibratedApplied) {
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "Hard-iron offset: (${"%.1f".format(mag.hardIronOffsetUt.x)}, ${"%.1f".format(mag.hardIronOffsetUt.y)}, ${"%.1f".format(mag.hardIronOffsetUt.z)}) µT",
-                        style = MonoReadoutSmall,
-                        color = TextMuted
-                    )
-                }
+                FixedMetricRow(
+                    label = "Applied Hard-Iron Offset",
+                    value = if (mag.isCalibratedApplied) {
+                        "(${"%.1f".format(mag.hardIronOffsetUt.x)}, ${"%.1f".format(mag.hardIronOffsetUt.y)}, ${"%.1f".format(mag.hardIronOffsetUt.z)}) µT"
+                    } else {
+                        "None"
+                    },
+                    valueColor = TextMuted
+                )
             }
         }
 
