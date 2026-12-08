@@ -198,6 +198,42 @@ data class GridCellReadingEntity(
     val note: String
 )
 
+@Entity(tableName = "custom_experiments")
+data class CustomExperimentEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val name: String,
+    val description: String,
+    val categoryLabel: String,
+    val channelAName: String,
+    val channelBName: String?,
+    val analysisModeName: String,
+    val unitLabel: String,
+    val gain: Float,
+    val offset: Float,
+    val startDelaySec: Int,
+    val durationSec: Int,
+    val threshold: Float,
+    val toneEnabled: Boolean,
+    val toneFreqHz: Float,
+    val toneWaveformName: String,
+    val createdAtMs: Long,
+    val updatedAtMs: Long
+)
+
+@Entity(tableName = "experiment_runs")
+data class ExperimentRunEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val experimentKey: String,
+    val experimentName: String,
+    val isCustom: Boolean,
+    val startedAtMs: Long,
+    val durationSec: Float,
+    val sampleCount: Int,
+    val summaryHeadline: String,
+    val metricsPipe: String,
+    val csvData: String
+)
+
 @Dao
 interface ProfileDao {
     @Query("SELECT * FROM environmental_profiles ORDER BY isBuiltIn DESC, name ASC")
@@ -408,6 +444,45 @@ interface GridCellReadingDao {
     suspend fun deleteAll()
 }
 
+@Dao
+interface CustomExperimentDao {
+    @Query("SELECT * FROM custom_experiments ORDER BY updatedAtMs DESC")
+    fun observeAll(): Flow<List<CustomExperimentEntity>>
+
+    @Query("SELECT * FROM custom_experiments WHERE id = :id")
+    suspend fun getById(id: Long): CustomExperimentEntity?
+
+    @Query("SELECT COUNT(*) FROM custom_experiments")
+    suspend fun count(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: CustomExperimentEntity): Long
+
+    @Query("DELETE FROM custom_experiments WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM custom_experiments")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface ExperimentRunDao {
+    @Query("SELECT * FROM experiment_runs ORDER BY startedAtMs DESC LIMIT 100")
+    fun observeRecent(): Flow<List<ExperimentRunEntity>>
+
+    @Query("SELECT * FROM experiment_runs WHERE id = :id")
+    suspend fun getById(id: Long): ExperimentRunEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(entity: ExperimentRunEntity): Long
+
+    @Query("DELETE FROM experiment_runs WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM experiment_runs")
+    suspend fun deleteAll()
+}
+
 @Database(
     entities = [
         ProfileEntity::class,
@@ -421,9 +496,11 @@ interface GridCellReadingDao {
         AnnotationEntity::class,
         AudioClipEntity::class,
         GridSurveyEntity::class,
-        GridCellReadingEntity::class
+        GridCellReadingEntity::class,
+        CustomExperimentEntity::class,
+        ExperimentRunEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class EnvironDatabase : RoomDatabase() {
@@ -439,6 +516,8 @@ abstract class EnvironDatabase : RoomDatabase() {
     abstract fun audioClipDao(): AudioClipDao
     abstract fun gridSurveyDao(): GridSurveyDao
     abstract fun gridCellReadingDao(): GridCellReadingDao
+    abstract fun customExperimentDao(): CustomExperimentDao
+    abstract fun experimentRunDao(): ExperimentRunDao
 
     companion object {
         @Volatile

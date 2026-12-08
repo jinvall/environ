@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.QueryStats
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Sensors
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Warning
@@ -566,6 +567,15 @@ fun OverviewScreen(
                     } ?: "Ready",
                     valueColor = NominalGreen
                 )
+                Spacer(Modifier.height(6.dp))
+                OutlinedButton(
+                    onClick = { onNavigate(EnvironSection.EXPERIMENTS) },
+                    modifier = Modifier.fillMaxWidth().testTag("open_experiments_button")
+                ) {
+                    Icon(Icons.Default.Science, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Open Physics & Custom Experiments Lab", maxLines = 1, softWrap = false)
+                }
             }
         }
 

@@ -275,6 +275,31 @@ class SessionExporter(
         return ExportResult(file, "CSV", file.length())
     }
 
+    fun exportExperimentCsv(
+        title: String,
+        summaryHeadline: String,
+        samples: List<com.example.core.model.ExperimentSamplePoint>
+    ): ExportResult {
+        val safeName = title.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').ifBlank { "experiment" }
+        val file = File(exportDir(), "environ_exp_${safeName}_${System.currentTimeMillis()}.csv")
+        file.bufferedWriter().use { w ->
+            w.appendLine("# Experiment: $title")
+            w.appendLine("# Result: $summaryHeadline")
+            w.appendLine("t_sec,channel_a,channel_b,derived")
+            samples.forEach { pt ->
+                w.appendLine("${"%.4f".format(pt.tSec)},${pt.valA},${pt.valB ?: ""},${pt.derivedVal}")
+            }
+        }
+        return ExportResult(file, "CSV", file.length())
+    }
+
+    fun exportCustomExperimentJson(config: com.example.core.model.CustomExperimentConfig): ExportResult {
+        val safeName = config.name.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').ifBlank { "custom_exp" }
+        val file = File(exportDir(), "environ_custom_exp_${safeName}.json")
+        file.writeText(com.example.core.analytics.PhysicsExperimentEngine.toJsonString(config))
+        return ExportResult(file, "JSON", file.length())
+    }
+
     fun shareFile(file: File, mimeType: String) {
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
         val intent = Intent(Intent.ACTION_SEND).apply {

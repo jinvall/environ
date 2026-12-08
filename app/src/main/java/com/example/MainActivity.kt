@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.QueryStats
+import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Sensors
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Thermostat
@@ -80,6 +81,7 @@ import com.example.ui.screens.AnalyticsSuiteScreen
 import com.example.ui.screens.AnomaliesScreen
 import com.example.ui.screens.AudioLabScreen
 import com.example.ui.screens.EnvironmentLabScreen
+import com.example.ui.screens.ExperimentsScreen
 import com.example.ui.screens.ExternalHardwareScreen
 import com.example.ui.screens.FrequencyLabScreen
 import com.example.ui.screens.GridSurveyScreen
@@ -298,6 +300,7 @@ fun EnvironRootApp(vm: EnvironViewModel) {
                             modifier = Modifier.widthIn(max = 960.dp)
                         ) {
                             composable(EnvironSection.OVERVIEW.route) { OverviewScreen(vm) { navigateTo(it) } }
+                            composable(EnvironSection.EXPERIMENTS.route) { ExperimentsScreen(vm) }
                             composable(EnvironSection.SPATIAL.route) { Spatial3DScreen(vm) }
                             composable(EnvironSection.ANALYTICS.route) { AnalyticsSuiteScreen(vm) }
                             composable(EnvironSection.INVENTORY.route) { SensorInventoryScreen(vm) }
@@ -323,6 +326,7 @@ fun EnvironRootApp(vm: EnvironViewModel) {
 
 private fun sectionIcon(section: EnvironSection): ImageVector = when (section) {
     EnvironSection.OVERVIEW -> Icons.Default.Dashboard
+    EnvironSection.EXPERIMENTS -> Icons.Default.Science
     EnvironSection.SPATIAL -> Icons.Default.Layers
     EnvironSection.ANALYTICS -> Icons.Default.QueryStats
     EnvironSection.INVENTORY -> Icons.Default.Sensors

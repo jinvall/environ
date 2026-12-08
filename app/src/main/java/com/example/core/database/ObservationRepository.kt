@@ -3,8 +3,11 @@ package com.example.core.database
 import com.example.core.model.AnomalyRecord
 import com.example.core.model.AnomalySeverity
 import com.example.core.model.CorrelationRecord
+import com.example.core.model.CustomExperimentConfig
 import com.example.core.model.EnvironmentalProfile
 import com.example.core.model.EvidenceCategory
+import com.example.core.model.ExperimentAnalysisMode
+import com.example.core.model.ExperimentRunSummary
 import com.example.core.model.GridCellReading
 import com.example.core.model.GridPlotMetric
 import com.example.core.model.GridSurveyConfig
@@ -16,6 +19,7 @@ import com.example.core.model.SensorCategory
 import com.example.core.model.TimelineEvent
 import com.example.core.model.VibrationOriginClass
 import com.example.core.model.VibrationStateLevel
+import com.example.core.model.WaveformType
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.io.File
@@ -117,6 +121,14 @@ class ObservationRepository(private val db: EnvironDatabase) {
         db.gridCellReadingDao().observeForSurvey(surveyId).map { list ->
             list.map { it.toDomain() }
         }
+
+    val customExperiments: Flow<List<CustomExperimentConfig>> = db.customExperimentDao().observeAll().map { list ->
+        list.map { it.toDomain() }
+    }
+
+    val experimentRuns: Flow<List<ExperimentRunSummary>> = db.experimentRunDao().observeRecent().map { list ->
+        list.map { it.toDomain() }
+    }
 
     fun getPendingWriteQueueDepth(): Int = pendingWriteCount.get()
 
@@ -417,6 +429,99 @@ class ObservationRepository(private val db: EnvironDatabase) {
         db.gridSurveyDao().deleteById(surveyId)
     }
 
+    suspend fun ensureDefaultCustomExperiments() {
+        if (db.customExperimentDao().count() > 0) return
+        val now = System.currentTimeMillis()
+        saveCustomExperiment(
+            CustomExperimentConfig(
+                name = "G-Force & Rotation Correlation",
+                description = "Plots linear acceleration vs angular velocity |ω| with live linear regression.",
+                categoryLabel = "Mechanics",
+                channelAName = "GYRO_MAG",
+                channelBName = "LINEAR_ACCEL_MAG",
+                analysisMode = ExperimentAnalysisMode.XY_SCATTER_REGRESSION,
+                unitLabel = "rad/s",
+                gain = 1f,
+                offset = 0f,
+                startDelaySec = 0,
+                durationSec = 0,
+                createdAtMs = now,
+                updatedAtMs = now
+            )
+        )
+        saveCustomExperiment(
+            CustomExperimentConfig(
+                name = "Magnetic Pulse Tachometer",
+                description = "Counts magnetic field spikes past threshold to compute period T & RPM.",
+                categoryLabel = "Fields",
+                channelAName = "MAG_TOTAL",
+                channelBName = null,
+                analysisMode = ExperimentAnalysisMode.THRESHOLD_EVENT_COUNTER,
+                unitLabel = "µT",
+                gain = 1f,
+                offset = 0f,
+                startDelaySec = 0,
+                durationSec = 0,
+                threshold = 65f,
+                createdAtMs = now,
+                updatedAtMs = now
+            )
+        )
+    }
+
+    suspend fun saveCustomExperiment(config: CustomExperimentConfig): Long {
+        val now = System.currentTimeMillis()
+        return db.customExperimentDao().upsert(
+            CustomExperimentEntity(
+                id = config.id,
+                name = config.name.trim().ifBlank { "Custom Experiment" },
+                description = config.description.trim(),
+                categoryLabel = config.categoryLabel.trim().ifBlank { "Custom" },
+                channelAName = config.channelAName,
+                channelBName = config.channelBName,
+                analysisModeName = config.analysisMode.name,
+                unitLabel = config.unitLabel.ifBlank { "u" },
+                gain = config.gain,
+                offset = config.offset,
+                startDelaySec = config.startDelaySec.coerceIn(0, 30),
+                durationSec = config.durationSec.coerceIn(0, 600),
+                threshold = config.threshold,
+                toneEnabled = config.toneEnabled,
+                toneFreqHz = config.toneFreqHz.coerceIn(20f, 18000f),
+                toneWaveformName = config.toneWaveform.name,
+                createdAtMs = if (config.createdAtMs > 0L) config.createdAtMs else now,
+                updatedAtMs = now
+            )
+        )
+    }
+
+    suspend fun getCustomExperimentById(id: Long): CustomExperimentConfig? =
+        db.customExperimentDao().getById(id)?.toDomain()
+
+    suspend fun deleteCustomExperiment(id: Long) = db.customExperimentDao().deleteById(id)
+
+    suspend fun insertExperimentRun(run: ExperimentRunSummary): Long {
+        return db.experimentRunDao().insert(
+            ExperimentRunEntity(
+                id = run.id,
+                experimentKey = run.experimentKey,
+                experimentName = run.experimentName,
+                isCustom = run.isCustom,
+                startedAtMs = run.startedAtMs,
+                durationSec = run.durationSec,
+                sampleCount = run.sampleCount,
+                summaryHeadline = run.summaryHeadline,
+                metricsPipe = run.metricsPipe,
+                csvData = run.csvData
+            )
+        )
+    }
+
+    suspend fun getExperimentRunById(id: Long): ExperimentRunSummary? =
+        db.experimentRunDao().getById(id)?.toDomain()
+
+    suspend fun deleteExperimentRun(id: Long) = db.experimentRunDao().deleteById(id)
+
     suspend fun wipeAllLocalData() {
         db.samplePointDao().deleteAll()
         db.anomalyDao().deleteAll()
@@ -428,7 +533,44 @@ class ObservationRepository(private val db: EnvironDatabase) {
         db.audioClipDao().deleteAll()
         db.gridCellReadingDao().deleteAll()
         db.gridSurveyDao().deleteAll()
+        db.experimentRunDao().deleteAll()
+        db.customExperimentDao().deleteAll()
     }
+
+    private fun CustomExperimentEntity.toDomain() = CustomExperimentConfig(
+        id = id,
+        name = name,
+        description = description,
+        categoryLabel = categoryLabel,
+        channelAName = channelAName,
+        channelBName = channelBName,
+        analysisMode = runCatching { ExperimentAnalysisMode.valueOf(analysisModeName) }
+            .getOrDefault(ExperimentAnalysisMode.RAW_TIME_SERIES),
+        unitLabel = unitLabel,
+        gain = gain,
+        offset = offset,
+        startDelaySec = startDelaySec,
+        durationSec = durationSec,
+        threshold = threshold,
+        toneEnabled = toneEnabled,
+        toneFreqHz = toneFreqHz,
+        toneWaveform = runCatching { WaveformType.valueOf(toneWaveformName) }.getOrDefault(WaveformType.SINE),
+        createdAtMs = createdAtMs,
+        updatedAtMs = updatedAtMs
+    )
+
+    private fun ExperimentRunEntity.toDomain() = ExperimentRunSummary(
+        id = id,
+        experimentKey = experimentKey,
+        experimentName = experimentName,
+        isCustom = isCustom,
+        startedAtMs = startedAtMs,
+        durationSec = durationSec,
+        sampleCount = sampleCount,
+        summaryHeadline = summaryHeadline,
+        metricsPipe = metricsPipe,
+        csvData = csvData
+    )
 
     private fun GridSurveyEntity.toDomain() = GridSurveyConfig(
         id = id,

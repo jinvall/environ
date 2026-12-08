@@ -8,6 +8,7 @@ import com.example.core.ai.ScientificAiService
 import com.example.core.ai.ScientificContextSnapshot
 import com.example.core.analytics.AnalyticsEngine
 import com.example.core.analytics.GridSourceLocalizer
+import com.example.core.analytics.PhysicsExperimentEngine
 import com.example.core.analytics.VibrationClassifier
 import com.example.core.anomaly.AnomalyDetector
 import com.example.core.correlation.CorrelationEngine
@@ -24,16 +25,23 @@ import com.example.core.export.SessionExporter
 import com.example.core.hardware.ExternalHardwareRegistry
 import com.example.core.interpretation.ScientificInterpreter
 import com.example.core.math.Quat
+import com.example.core.model.ActiveExperimentState
 import com.example.core.model.AdvancedSensorMetrology
 import com.example.core.model.AiAnalysisMessage
 import com.example.core.model.AnalyticsSnapshot
 import com.example.core.model.AnomalyRecord
 import com.example.core.model.AnomalySeverity
 import com.example.core.model.AudioMetrics
+import com.example.core.model.BuiltinExperimentType
 import com.example.core.model.CorrelationRecord
+import com.example.core.model.CustomExperimentConfig
 import com.example.core.model.EnvironmentMetrics
 import com.example.core.model.EnvironmentalProfile
 import com.example.core.model.EvidenceCategory
+import com.example.core.model.ExperimentMetricReadout
+import com.example.core.model.ExperimentRunStatus
+import com.example.core.model.ExperimentRunSummary
+import com.example.core.model.ExperimentSamplePoint
 import com.example.core.model.GridCellReading
 import com.example.core.model.GridPlotMetric
 import com.example.core.model.GridSourceEstimate
@@ -50,11 +58,14 @@ import com.example.core.model.SamplingMode
 import com.example.core.model.SavedAudioClip
 import com.example.core.model.SensorCategory
 import com.example.core.model.SensorDescriptor
+import com.example.core.model.StopwatchPhase
 import com.example.core.model.TelemetryMetrics
 import com.example.core.model.TimelineEvent
+import com.example.core.model.ToneGeneratorState
 import com.example.core.model.VibrationAnalysisReport
 import com.example.core.model.VibrationOriginClass
 import com.example.core.model.VibrationStateLevel
+import com.example.core.model.WaveformType
 import com.example.core.sensor.AudioCaptureEngine
 import com.example.core.sensor.DeviceCapabilityReport
 import com.example.core.sensor.DeviceTelemetryMonitor
@@ -62,6 +73,7 @@ import com.example.core.sensor.LocationPositioningManager
 import com.example.core.sensor.OpticalCameraAnalyzer
 import com.example.core.sensor.SensorAcquisitionManager
 import com.example.core.sensor.SignalChannel
+import com.example.core.sensor.ToneGeneratorEngine
 import com.example.core.settings.AppSettings
 import com.example.core.settings.SettingsRepository
 import com.example.service.EnvironObservationService
@@ -85,10 +97,13 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.sqrt
 
 enum class EnvironSection(val route: String, val title: String) {
     OVERVIEW("overview", "Overview"),
+    EXPERIMENTS("experiments", "Experiments"),
     SPATIAL("spatial", "Spatial 3D"),
     ANALYTICS("analytics", "Analytics Suite"),
     INVENTORY("inventory", "Sensor Inventory"),
@@ -138,6 +153,7 @@ class EnvironViewModel(application: Application) : AndroidViewModel(application)
     val locationManager = LocationPositioningManager(appContext)
     val telemetryMonitor = DeviceTelemetryMonitor(appContext)
     val audioEngine = AudioCaptureEngine(appContext)
+    val toneGenerator = ToneGeneratorEngine()
     val opticalAnalyzer = OpticalCameraAnalyzer(appContext)
     val hardwareRegistry = ExternalHardwareRegistry(appContext)
     val exporter = SessionExporter(appContext, repository)
@@ -258,6 +274,17 @@ class EnvironViewModel(application: Application) : AndroidViewModel(application)
     private val _gridCaptureProgress = MutableStateFlow(0f)
     val gridCaptureProgress: StateFlow<Float> = _gridCaptureProgress.asStateFlow()
 
+    val customExperiments: StateFlow<List<CustomExperimentConfig>> = repository.customExperiments
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val experimentRuns: StateFlow<List<ExperimentRunSummary>> = repository.experimentRuns
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val toneGeneratorState: StateFlow<ToneGeneratorState> = toneGenerator.state
+
+    private val _activeExperiment = MutableStateFlow(ActiveExperimentState())
+    val activeExperiment: StateFlow<ActiveExperimentState> = _activeExperiment.asStateFlow()
+
     private val sampleBatchBuffer = mutableListOf<SamplePointEntity>()
     private val freqSpectrogramFrames = ArrayDeque<FloatArray>(36)
     private var lastNarrativeTimeMs = 0L
@@ -265,6 +292,13 @@ class EnvironViewModel(application: Application) : AndroidViewModel(application)
     private var playbackJob: Job? = null
     private var weatherJob: Job? = null
     private var gridCaptureJob: Job? = null
+    private var experimentJob: Job? = null
+    private var experimentSamplesBuffer = mutableListOf<ExperimentSamplePoint>()
+    private var lastAudioPcmFrame: FloatArray = FloatArray(0)
+    private var lastStopwatchTriggerTimeSec: Float = -10f
+    private var gateWasHigh: Boolean = false
+    private var elevatorVelocityZ: Float = 0f
+    private var elevatorDispZ: Float = 0f
 
     init {
         locationManager.onGeomagneticReferenceUpdated = { dec, fieldUt, inc ->
@@ -272,6 +306,10 @@ class EnvironViewModel(application: Application) : AndroidViewModel(application)
         }
         audioEngine.onAudioFrame = { aud, pcm ->
             sensorManager.pushAudioTelemetry(aud, pcm)
+            if (pcm.isNotEmpty()) {
+                lastAudioPcmFrame = pcm
+                handleRealtimeAudioForExperiment(aud)
+            }
         }
         viewModelScope.launch {
             repository.ensureBuiltInProfiles()
@@ -279,6 +317,7 @@ class EnvironViewModel(application: Application) : AndroidViewModel(application)
             if (_selectedGridSurveyId.value == null) {
                 _selectedGridSurveyId.value = defaultGridId
             }
+            repository.ensureDefaultCustomExperiments()
             val curSettings = settings.value
             anomalyDetector.zScoreThreshold = curSettings.anomalyZThreshold
             val loaded = repository.getBaselines(curSettings.activeProfileName)
@@ -1185,6 +1224,7 @@ class EnvironViewModel(application: Application) : AndroidViewModel(application)
             anomalyDetector.resetAll()
             val defaultGridId = repository.ensureDefaultGridSurvey()
             _selectedGridSurveyId.value = defaultGridId
+            repository.ensureDefaultCustomExperiments()
             _statusBanner.value = "All local observations and logs deleted."
         }
     }
@@ -1374,6 +1414,687 @@ class EnvironViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    // --- Phyphox Physics Experiments & Custom Experiment Studio ---
+    fun selectBuiltinExperiment(type: BuiltinExperimentType) {
+        stopExperimentRun(keepSamples = false)
+        _activeExperiment.value = _activeExperiment.value.copy(
+            selectedBuiltin = type,
+            selectedCustom = null,
+            status = ExperimentRunStatus.IDLE,
+            elapsedSec = 0f,
+            countdownRemainingSec = 0f,
+            samples = emptyList(),
+            primarySeries = emptyList(),
+            secondarySeries = emptyList(),
+            derivedCurve = emptyList(),
+            xyPoints = emptyList(),
+            eventTimestampsSec = emptyList(),
+            metrics = emptyList(),
+            statusDetail = "Ready: ${type.title}. ${type.formulaHint}",
+            stopwatchPhase = StopwatchPhase.ARMED_WAIT_FIRST,
+            stopwatchT1Sec = null,
+            stopwatchT2Sec = null,
+            elevatorRefPressureHpa = null
+        )
+    }
+
+    fun selectCustomExperiment(config: CustomExperimentConfig) {
+        stopExperimentRun(keepSamples = false)
+        _activeExperiment.value = _activeExperiment.value.copy(
+            selectedBuiltin = null,
+            selectedCustom = config,
+            startDelaySec = config.startDelaySec,
+            targetDurationSec = config.durationSec,
+            status = ExperimentRunStatus.IDLE,
+            elapsedSec = 0f,
+            countdownRemainingSec = 0f,
+            samples = emptyList(),
+            primarySeries = emptyList(),
+            secondarySeries = emptyList(),
+            derivedCurve = emptyList(),
+            xyPoints = emptyList(),
+            eventTimestampsSec = emptyList(),
+            metrics = emptyList(),
+            statusDetail = "Ready: ${config.name} (${config.analysisMode.label})"
+        )
+    }
+
+    fun setExperimentTiming(startDelaySec: Int, targetDurationSec: Int) {
+        _activeExperiment.value = _activeExperiment.value.copy(
+            startDelaySec = startDelaySec.coerceIn(0, 30),
+            targetDurationSec = targetDurationSec.coerceIn(0, 600)
+        )
+    }
+
+    fun updateExperimentParameters(
+        pendulumLengthM: Float? = null,
+        springMassKg: Float? = null,
+        dopplerBaseFreqHz: Float? = null,
+        acousticThresholdDbFs: Float? = null,
+        gateUseOptical: Boolean? = null,
+        gateThresholdValue: Float? = null
+    ) {
+        val cur = _activeExperiment.value
+        _activeExperiment.value = cur.copy(
+            pendulumLengthM = (pendulumLengthM ?: cur.pendulumLengthM).coerceIn(0.05f, 10f),
+            springMassKg = (springMassKg ?: cur.springMassKg).coerceIn(0.01f, 50f),
+            dopplerBaseFreqHz = (dopplerBaseFreqHz ?: cur.dopplerBaseFreqHz).coerceIn(50f, 10000f),
+            acousticThresholdDbFs = (acousticThresholdDbFs ?: cur.acousticThresholdDbFs).coerceIn(-60f, -2f),
+            gateUseOptical = gateUseOptical ?: cur.gateUseOptical,
+            gateThresholdValue = (gateThresholdValue ?: cur.gateThresholdValue).coerceIn(1f, 5000f)
+        )
+    }
+
+    fun zeroClinometerReference() {
+        val ori = orientation.value
+        _activeExperiment.value = _activeExperiment.value.copy(
+            clinometerZeroPitchDeg = ori.pitchDeg,
+            clinometerZeroRollDeg = ori.rollDeg
+        )
+        _statusBanner.value = "Clinometer reference zeroed at current orientation."
+    }
+
+    fun resetAcousticStopwatch() {
+        lastStopwatchTriggerTimeSec = -10f
+        _activeExperiment.value = _activeExperiment.value.copy(
+            stopwatchPhase = StopwatchPhase.ARMED_WAIT_FIRST,
+            stopwatchT1Sec = null,
+            stopwatchT2Sec = null,
+            statusDetail = "Armed — clap or make a sharp impulse to start timer."
+        )
+    }
+
+    fun startOrResumeExperiment() {
+        val cur = _activeExperiment.value
+        if (cur.status == ExperimentRunStatus.PAUSED) {
+            _activeExperiment.value = cur.copy(status = ExperimentRunStatus.RUNNING, statusDetail = "Capturing resumed...")
+            launchExperimentLoop(resuming = true)
+            return
+        }
+        if (cur.status == ExperimentRunStatus.RUNNING || cur.status == ExperimentRunStatus.COUNTDOWN) return
+
+        // Reset runtime buffers for fresh capture
+        experimentSamplesBuffer.clear()
+        gateWasHigh = false
+        elevatorVelocityZ = 0f
+        elevatorDispZ = 0f
+        lastStopwatchTriggerTimeSec = -10f
+
+        val needsMic = cur.selectedBuiltin?.requiresMic == true ||
+            (cur.selectedCustom?.channelAName?.startsWith("MICROPHONE") == true) ||
+            (cur.selectedCustom?.channelBName?.startsWith("MICROPHONE") == true)
+        if (needsMic && !audio.value.isCapturing) {
+            if (audioEngine.hasRecordPermission()) {
+                startAudioCapture()
+            } else {
+                _statusBanner.value = "Microphone permission required for acoustic experiments (grant in Audio Lab or Experiments)."
+            }
+        }
+
+        // Optional built-in tone stimulus on custom experiment
+        cur.selectedCustom?.let { custom ->
+            if (custom.toneEnabled) {
+                toneGenerator.updateConfig(
+                    waveform = custom.toneWaveform,
+                    frequencyHz = custom.toneFreqHz,
+                    amplitude = 0.45f
+                )
+                toneGenerator.start(viewModelScope)
+            }
+        }
+        if (cur.selectedBuiltin == BuiltinExperimentType.TONE_AND_CHIRP_GEN && !toneGenerator.state.value.isPlaying) {
+            toneGenerator.start(viewModelScope)
+        }
+
+        _activeExperiment.value = cur.copy(
+            status = if (cur.startDelaySec > 0) ExperimentRunStatus.COUNTDOWN else ExperimentRunStatus.RUNNING,
+            countdownRemainingSec = cur.startDelaySec.toFloat(),
+            elapsedSec = 0f,
+            startedAtMs = System.currentTimeMillis(),
+            samples = emptyList(),
+            primarySeries = emptyList(),
+            secondarySeries = emptyList(),
+            derivedCurve = emptyList(),
+            xyPoints = emptyList(),
+            eventTimestampsSec = emptyList(),
+            stopwatchPhase = StopwatchPhase.ARMED_WAIT_FIRST,
+            stopwatchT1Sec = null,
+            stopwatchT2Sec = null,
+            elevatorRefPressureHpa = environment.value.pressureHpa,
+            statusDetail = if (cur.startDelaySec > 0) "Starting in ${cur.startDelaySec}s..." else "Capturing live sensors..."
+        )
+        launchExperimentLoop(resuming = false)
+    }
+
+    fun pauseExperiment() {
+        val cur = _activeExperiment.value
+        if (cur.status != ExperimentRunStatus.RUNNING && cur.status != ExperimentRunStatus.COUNTDOWN) return
+        experimentJob?.cancel()
+        if (cur.selectedCustom?.toneEnabled == true || cur.selectedBuiltin == BuiltinExperimentType.TONE_AND_CHIRP_GEN) {
+            toneGenerator.stop()
+        }
+        _activeExperiment.value = cur.copy(
+            status = ExperimentRunStatus.PAUSED,
+            statusDetail = "Paused at ${"%.2f".format(cur.elapsedSec)} s (${experimentSamplesBuffer.size} samples)."
+        )
+    }
+
+    fun stopExperimentRun(keepSamples: Boolean = true) {
+        experimentJob?.cancel()
+        val cur = _activeExperiment.value
+        if (cur.selectedCustom?.toneEnabled == true || cur.selectedBuiltin == BuiltinExperimentType.TONE_AND_CHIRP_GEN) {
+            toneGenerator.stop()
+        }
+        if (keepSamples && experimentSamplesBuffer.isNotEmpty()) {
+            _activeExperiment.value = cur.copy(
+                status = ExperimentRunStatus.COMPLETED,
+                statusDetail = "Captured ${experimentSamplesBuffer.size} frames over ${"%.2f".format(cur.elapsedSec)} s."
+            )
+        } else {
+            experimentSamplesBuffer.clear()
+            _activeExperiment.value = cur.copy(
+                status = ExperimentRunStatus.IDLE,
+                elapsedSec = 0f,
+                countdownRemainingSec = 0f,
+                samples = emptyList(),
+                primarySeries = emptyList(),
+                secondarySeries = emptyList(),
+                derivedCurve = emptyList(),
+                xyPoints = emptyList(),
+                eventTimestampsSec = emptyList(),
+                metrics = emptyList(),
+                stopwatchPhase = StopwatchPhase.ARMED_WAIT_FIRST,
+                stopwatchT1Sec = null,
+                stopwatchT2Sec = null,
+                statusDetail = "Cleared. Press Start to run experiment."
+            )
+        }
+    }
+
+    private fun launchExperimentLoop(resuming: Boolean) {
+        experimentJob?.cancel()
+        experimentJob = viewModelScope.launch(Dispatchers.Default) {
+            var lastTickNs = System.nanoTime()
+            if (!resuming) {
+                var rem = _activeExperiment.value.countdownRemainingSec
+                while (isActive && rem > 0f && _activeExperiment.value.status == ExperimentRunStatus.COUNTDOWN) {
+                    delay(100L)
+                    rem = (rem - 0.1f).coerceAtLeast(0f)
+                    _activeExperiment.value = _activeExperiment.value.copy(
+                        countdownRemainingSec = rem,
+                        statusDetail = "Arming in ${"%.1f".format(rem)}s..."
+                    )
+                }
+                if (!isActive) return@launch
+                _activeExperiment.value = _activeExperiment.value.copy(
+                    status = ExperimentRunStatus.RUNNING,
+                    countdownRemainingSec = 0f,
+                    startedAtMs = System.currentTimeMillis(),
+                    elevatorRefPressureHpa = environment.value.pressureHpa,
+                    statusDetail = "Capturing live physics stream..."
+                )
+                lastTickNs = System.nanoTime()
+            }
+
+            while (isActive && _activeExperiment.value.status == ExperimentRunStatus.RUNNING) {
+                delay(50L) // ~20 Hz UI/experiment telemetry integration rate
+                val nowNs = System.nanoTime()
+                val dt = ((nowNs - lastTickNs) / 1_000_000_000f).coerceIn(0.01f, 0.25f)
+                lastTickNs = nowNs
+
+                val cur = _activeExperiment.value
+                val nextElapsed = cur.elapsedSec + dt
+                processExperimentStep(cur, nextElapsed, dt)
+
+                if (cur.targetDurationSec > 0 && nextElapsed >= cur.targetDurationSec.toFloat()) {
+                    if (cur.selectedCustom?.toneEnabled == true || cur.selectedBuiltin == BuiltinExperimentType.TONE_AND_CHIRP_GEN) {
+                        toneGenerator.stop()
+                    }
+                    _activeExperiment.value = _activeExperiment.value.copy(
+                        status = ExperimentRunStatus.COMPLETED,
+                        statusDetail = "Timed run finished (${cur.targetDurationSec}s, ${experimentSamplesBuffer.size} samples)."
+                    )
+                    break
+                }
+            }
+        }
+    }
+
+    private fun handleRealtimeAudioForExperiment(aud: AudioMetrics) {
+        val cur = _activeExperiment.value
+        if (cur.status != ExperimentRunStatus.RUNNING) return
+        if (cur.selectedBuiltin != BuiltinExperimentType.ACOUSTIC_STOPWATCH) return
+        if (cur.stopwatchPhase == StopwatchPhase.CAPTURED) return
+
+        val elapsed = cur.elapsedSec
+        val threshold = cur.acousticThresholdDbFs
+        if (aud.relativeDbFs >= threshold && (elapsed - lastStopwatchTriggerTimeSec) > 0.22f) {
+            lastStopwatchTriggerTimeSec = elapsed
+            when (cur.stopwatchPhase) {
+                StopwatchPhase.ARMED_WAIT_FIRST -> {
+                    _activeExperiment.value = _activeExperiment.value.copy(
+                        stopwatchPhase = StopwatchPhase.TIMING_WAIT_SECOND,
+                        stopwatchT1Sec = elapsed,
+                        statusDetail = "T1 triggered @ ${"%.3f".format(elapsed)} s — waiting for 2nd impulse..."
+                    )
+                }
+                StopwatchPhase.TIMING_WAIT_SECOND -> {
+                    val t1 = cur.stopwatchT1Sec ?: 0f
+                    val deltaT = (elapsed - t1).coerceAtLeast(0.001f)
+                    val dropH = 0.5f * 9.80665f * deltaT * deltaT
+                    val echoD = cur.speedOfSoundMs * deltaT * 0.5f
+                    _activeExperiment.value = _activeExperiment.value.copy(
+                        stopwatchPhase = StopwatchPhase.CAPTURED,
+                        stopwatchT2Sec = elapsed,
+                        metrics = listOf(
+                            ExperimentMetricReadout("Interval Δt", "%.3f".format(deltaT), "s"),
+                            ExperimentMetricReadout("Free-Fall h", "%.2f".format(dropH), "m"),
+                            ExperimentMetricReadout("Echo Dist", "%.2f".format(echoD), "m"),
+                            ExperimentMetricReadout("Level", "%.1f".format(aud.relativeDbFs), "dBFS")
+                        ),
+                        statusDetail = "Captured Δt = ${"%.3f".format(deltaT)} s (Free-fall ≈ ${"%.2f".format(dropH)} m)"
+                    )
+                }
+                StopwatchPhase.CAPTURED -> Unit
+            }
+        }
+    }
+
+    private fun processExperimentStep(cur: ActiveExperimentState, elapsedSec: Float, dt: Float) {
+        val custom = cur.selectedCustom
+        if (custom != null) {
+            val chA = runCatching { SignalChannel.valueOf(custom.channelAName) }.getOrDefault(SignalChannel.LINEAR_ACCEL_MAG)
+            val chB = custom.channelBName?.let { name -> runCatching { SignalChannel.valueOf(name) }.getOrNull() }
+            val valA = sensorManager.getLatestChannelValue(chA) ?: 0f
+            val valB = chB?.let { sensorManager.getLatestChannelValue(it) }
+            val pt = ExperimentSamplePoint(tSec = elapsedSec, valA = valA, valB = valB, derivedVal = valA)
+            if (experimentSamplesBuffer.size >= 1500) experimentSamplesBuffer.removeAt(0)
+            experimentSamplesBuffer.add(pt)
+
+            val analysis = PhysicsExperimentEngine.evaluateCustomExperiment(custom, experimentSamplesBuffer)
+            val updatedPts = experimentSamplesBuffer.mapIndexed { idx, p ->
+                p.copy(derivedVal = analysis.derivedSeries.getOrElse(idx) { p.valA })
+            }
+            _activeExperiment.value = cur.copy(
+                elapsedSec = elapsedSec,
+                samples = updatedPts,
+                primarySeries = updatedPts.map { it.valA }.takeLast(120),
+                secondarySeries = updatedPts.mapNotNull { it.valB }.takeLast(120),
+                derivedCurve = analysis.derivedSeries.takeLast(120),
+                xyPoints = analysis.xyPoints.takeLast(180),
+                regressionSlope = analysis.regression?.slope ?: 0f,
+                regressionIntercept = analysis.regression?.intercept ?: 0f,
+                regressionRSquared = analysis.regression?.rSquared ?: 0f,
+                eventTimestampsSec = analysis.eventTimestampsSec,
+                metrics = analysis.metrics,
+                statusDetail = analysis.headline
+            )
+            return
+        }
+
+        val builtin = cur.selectedBuiltin ?: return
+        val ori = orientation.value
+        val aud = audio.value
+        val mag = magnetic.value
+        val env = environment.value
+
+        when (builtin) {
+            BuiltinExperimentType.ACOUSTIC_STOPWATCH -> {
+                val lvl = if (aud.isCapturing) aud.relativeDbFs else -96f
+                val pt = ExperimentSamplePoint(elapsedSec, lvl, if (aud.isCapturing) aud.dominantFrequencyHz else null, lvl)
+                if (experimentSamplesBuffer.size >= 1500) experimentSamplesBuffer.removeAt(0)
+                experimentSamplesBuffer.add(pt)
+                val t1 = cur.stopwatchT1Sec
+                val t2 = cur.stopwatchT2Sec
+                val metrics = if (t1 != null && t2 != null) {
+                    val deltaT = (t2 - t1).coerceAtLeast(0.001f)
+                    listOf(
+                        ExperimentMetricReadout("Interval Δt", "%.3f".format(deltaT), "s"),
+                        ExperimentMetricReadout("Free-Fall h", "%.2f".format(0.5f * 9.80665f * deltaT * deltaT), "m"),
+                        ExperimentMetricReadout("Echo Dist", "%.2f".format(cur.speedOfSoundMs * deltaT * 0.5f), "m"),
+                        ExperimentMetricReadout("Live Mic", "%.1f".format(lvl), "dBFS")
+                    )
+                } else {
+                    val runningDt = if (t1 != null) (elapsedSec - t1).coerceAtLeast(0f) else 0f
+                    listOf(
+                        ExperimentMetricReadout("Phase", if (t1 == null) "Armed" else "Timing", ""),
+                        ExperimentMetricReadout("Elapsed Δt", "%.2f".format(runningDt), "s"),
+                        ExperimentMetricReadout("Live Mic", "%.1f".format(lvl), "dBFS"),
+                        ExperimentMetricReadout("Threshold", "%.0f".format(cur.acousticThresholdDbFs), "dBFS")
+                    )
+                }
+                _activeExperiment.value = cur.copy(
+                    elapsedSec = elapsedSec,
+                    samples = experimentSamplesBuffer.toList(),
+                    primarySeries = experimentSamplesBuffer.map { it.valA }.takeLast(120),
+                    metrics = metrics
+                )
+            }
+
+            BuiltinExperimentType.AUDIO_AUTOCORRELATION -> {
+                val pcm = lastAudioPcmFrame
+                val auto = if (aud.isCapturing && pcm.size >= 256) {
+                    PhysicsExperimentEngine.computeNormalizedAutocorrelation(pcm, aud.sampleRateHz.toFloat(), 55f, 1600f)
+                } else null
+                val f0 = auto?.frequencyHz ?: aud.dominantFrequencyHz
+                val tMs = if (f0 > 10f) 1000f / f0 else 0f
+                val pt = ExperimentSamplePoint(elapsedSec, f0, aud.relativeDbFs, auto?.confidence ?: 0f)
+                if (experimentSamplesBuffer.size >= 1500) experimentSamplesBuffer.removeAt(0)
+                experimentSamplesBuffer.add(pt)
+                _activeExperiment.value = cur.copy(
+                    elapsedSec = elapsedSec,
+                    samples = experimentSamplesBuffer.toList(),
+                    primarySeries = if (aud.waveform.isNotEmpty()) aud.waveform else experimentSamplesBuffer.map { it.valA }.takeLast(96),
+                    derivedCurve = auto?.curve?.take(96) ?: emptyList(),
+                    metrics = listOf(
+                        ExperimentMetricReadout("Pitch f₀", "%.1f".format(f0), "Hz"),
+                        ExperimentMetricReadout("Period T", "%.2f".format(tMs), "ms"),
+                        ExperimentMetricReadout("Periodicity R", "${((auto?.confidence ?: 0f) * 100).toInt()}%", ""),
+                        ExperimentMetricReadout("Level", "%.1f".format(aud.relativeDbFs), "dBFS")
+                    ),
+                    statusDetail = if (aud.isCapturing) "Pitch ${"%.1f".format(f0)} Hz (${"%.2f".format(tMs)} ms cycle)" else "Grant & start Microphone for audio autocorrelation"
+                )
+            }
+
+            BuiltinExperimentType.DOPPLER_EFFECT -> {
+                val peakHz = if (aud.isCapturing) aud.dominantFrequencyHz else 0f
+                val dop = PhysicsExperimentEngine.computeDoppler(peakHz, cur.dopplerBaseFreqHz, cur.speedOfSoundMs)
+                val pt = ExperimentSamplePoint(elapsedSec, dop.radialVelocityMs, peakHz, dop.deltaHz)
+                if (experimentSamplesBuffer.size >= 1500) experimentSamplesBuffer.removeAt(0)
+                experimentSamplesBuffer.add(pt)
+                _activeExperiment.value = cur.copy(
+                    elapsedSec = elapsedSec,
+                    samples = experimentSamplesBuffer.toList(),
+                    primarySeries = experimentSamplesBuffer.map { it.valA }.takeLast(120),
+                    secondarySeries = experimentSamplesBuffer.mapNotNull { it.valB }.takeLast(120),
+                    metrics = listOf(
+                        ExperimentMetricReadout("Peak Freq", "%.1f".format(peakHz), "Hz"),
+                        ExperimentMetricReadout("Shift Δf", "%+.1f".format(dop.deltaHz), "Hz"),
+                        ExperimentMetricReadout("Velocity v", "%+.2f".format(dop.radialVelocityMs), "m/s"),
+                        ExperimentMetricReadout("Base f₀", "%.0f".format(cur.dopplerBaseFreqHz), "Hz")
+                    ),
+                    statusDetail = if (aud.isCapturing) "v ≈ ${"%+.2f".format(dop.radialVelocityMs)} m/s relative to ${"%.0f".format(cur.dopplerBaseFreqHz)} Hz" else "Enable mic to track Doppler frequency shift"
+                )
+            }
+
+            BuiltinExperimentType.TONE_AND_CHIRP_GEN -> {
+                val tg = toneGenerator.state.value
+                val micPeak = if (aud.isCapturing) aud.dominantFrequencyHz else 0f
+                val pt = ExperimentSamplePoint(elapsedSec, tg.frequencyHz, if (aud.isCapturing) aud.relativeDbFs else null, micPeak)
+                if (experimentSamplesBuffer.size >= 1500) experimentSamplesBuffer.removeAt(0)
+                experimentSamplesBuffer.add(pt)
+                _activeExperiment.value = cur.copy(
+                    elapsedSec = elapsedSec,
+                    samples = experimentSamplesBuffer.toList(),
+                    primarySeries = if (aud.isCapturing && aud.waveform.isNotEmpty()) aud.waveform else emptyList(),
+                    metrics = listOf(
+                        ExperimentMetricReadout("Output", if (tg.isPlaying) "${"%.0f".format(tg.frequencyHz)} Hz" else "Muted", tg.waveform.label),
+                        ExperimentMetricReadout("Amplitude", "${(tg.amplitude * 100).toInt()}%", ""),
+                        ExperimentMetricReadout("Mic Peak", if (aud.isCapturing) "%.1f".format(micPeak) else "Mic Off", if (aud.isCapturing) "Hz" else ""),
+                        ExperimentMetricReadout("Mic Level", if (aud.isCapturing) "%.1f".format(aud.relativeDbFs) else "--", "dBFS")
+                    ),
+                    statusDetail = "Generator ${if (tg.isPlaying) "ACTIVE @ ${"%.0f".format(tg.frequencyHz)} Hz (${tg.waveform.label})" else "stopped"}"
+                )
+            }
+
+            BuiltinExperimentType.PENDULUM -> {
+                // Track signed angular rate around primary axis or gyroscope + lateral accel
+                val gyroZOrMag = if (abs(ori.angularVelocityRadS.z) >= abs(ori.angularVelocityRadS.x)) ori.angularVelocityRadS.z else ori.angularVelocityRadS.x
+                val signal = if (abs(gyroZOrMag) > 0.01f) gyroZOrMag else ori.linearAccelDevice.x
+                val pt = ExperimentSamplePoint(elapsedSec, signal, ori.pitchDeg, signal)
+                if (experimentSamplesBuffer.size >= 1500) experimentSamplesBuffer.removeAt(0)
+                experimentSamplesBuffer.add(pt)
+                val res = PhysicsExperimentEngine.analyzePendulum(experimentSamplesBuffer, cur.pendulumLengthM)
+                _activeExperiment.value = cur.copy(
+                    elapsedSec = elapsedSec,
+                    samples = experimentSamplesBuffer.toList(),
+                    primarySeries = experimentSamplesBuffer.map { it.valA }.takeLast(120),
+                    metrics = listOf(
+                        ExperimentMetricReadout("Period T", res?.let { "%.3f".format(it.periodSec) } ?: "--", "s"),
+                        ExperimentMetricReadout("Gravity g", res?.let { "%.3f".format(it.gravityMs2) } ?: "--", "m/s²"),
+                        ExperimentMetricReadout("Freq f", res?.let { "%.3f".format(it.frequencyHz) } ?: "--", "Hz"),
+                        ExperimentMetricReadout("Cycles / L", "${res?.cycleCount ?: 0} / ${"%.2f".format(cur.pendulumLengthM)}m", "")
+                    ),
+                    statusDetail = res?.let {
+                        "T=${"%.3f".format(it.periodSec)} s -> g=${"%.2f".format(it.gravityMs2)} m/s² (err ${"%.1f".format(it.errorFromStdPct)}%)"
+                    } ?: "Swing or oscillate pendulum to measure period T..."
+                )
+            }
+
+            BuiltinExperimentType.SPRING_OSCILLATOR -> {
+                val ay = ori.linearAccelDevice.y
+                val az = ori.linearAccelDevice.z
+                val osc = if (abs(ay) >= abs(az)) ay else az
+                val pt = ExperimentSamplePoint(elapsedSec, osc, ori.linearAccelDevice.magnitude(), osc)
+                if (experimentSamplesBuffer.size >= 1500) experimentSamplesBuffer.removeAt(0)
+                experimentSamplesBuffer.add(pt)
+                val res = PhysicsExperimentEngine.analyzeSpringOscillator(experimentSamplesBuffer, cur.springMassKg)
+                _activeExperiment.value = cur.copy(
+                    elapsedSec = elapsedSec,
+                    samples = experimentSamplesBuffer.toList(),
+                    primarySeries = experimentSamplesBuffer.map { it.valA }.takeLast(120),
+                    metrics = listOf(
+                        ExperimentMetricReadout("Freq f₀", res?.let { "%.2f".format(it.frequencyHz) } ?: "--", "Hz"),
+                        ExperimentMetricReadout("Stiffness k", res?.let { "%.2f".format(it.springConstantNm) } ?: "--", "N/m"),
+                        ExperimentMetricReadout("Damping ζ", res?.let { "%.4f".format(it.dampingRatio) } ?: "--", ""),
+                        ExperimentMetricReadout("Peaks / m", "${res?.peakCount ?: 0} / ${"%.2f".format(cur.springMassKg)}kg", "")
+                    ),
+                    statusDetail = res?.let { "k=${"%.2f".format(it.springConstantNm)} N/m, ζ=${"%.4f".format(it.dampingRatio)}" }
+                        ?: "Oscillate along phone axis to extract f₀, k & damping ζ..."
+                )
+            }
+
+            BuiltinExperimentType.CENTRIPETAL_ACCEL -> {
+                val omega = ori.angularVelocityRadS.magnitude()
+                val omegaSq = omega * omega
+                val accelMag = ori.linearAccelDevice.magnitude()
+                val pt = ExperimentSamplePoint(elapsedSec, omegaSq, accelMag, omega)
+                if (experimentSamplesBuffer.size >= 1500) experimentSamplesBuffer.removeAt(0)
+                experimentSamplesBuffer.add(pt)
+                val xy = experimentSamplesBuffer.map { it.valA to (it.valB ?: 0f) }.takeLast(180)
+                val reg = PhysicsExperimentEngine.linearRegression(xy)
+                _activeExperiment.value = cur.copy(
+                    elapsedSec = elapsedSec,
+                    samples = experimentSamplesBuffer.toList(),
+                    primarySeries = experimentSamplesBuffer.mapNotNull { it.valB }.takeLast(120),
+                    xyPoints = xy,
+                    regressionSlope = reg?.slope ?: 0f,
+                    regressionIntercept = reg?.intercept ?: 0f,
+                    regressionRSquared = reg?.rSquared ?: 0f,
+                    metrics = listOf(
+                        ExperimentMetricReadout("Radius r", reg?.let { "%.3f".format(it.slope) } ?: "--", "m"),
+                        ExperimentMetricReadout("ω²", "%.2f".format(omegaSq), "(rad/s)²"),
+                        ExperimentMetricReadout("|a_lin|", "%.2f".format(accelMag), "m/s²"),
+                        ExperimentMetricReadout("Fit R²", reg?.let { "%.3f".format(it.rSquared) } ?: "--", "")
+                    ),
+                    statusDetail = reg?.let { "Regressed radius r = ${"%.3f".format(it.slope)} m (R² = ${"%.3f".format(it.rSquared)})" }
+                        ?: "Rotate device on turntable/swing to regress |a| vs ω²..."
+                )
+            }
+
+            BuiltinExperimentType.INCLINATION_CLINOMETER -> {
+                val relPitch = ori.pitchDeg - cur.clinometerZeroPitchDeg
+                val relRoll = ori.rollDeg - cur.clinometerZeroRollDeg
+                val (totalDeg, gradePct) = PhysicsExperimentEngine.computeTotalSlopeAndGrade(relPitch, relRoll)
+                val pt = ExperimentSamplePoint(elapsedSec, relPitch, relRoll, totalDeg)
+                if (experimentSamplesBuffer.size >= 1500) experimentSamplesBuffer.removeAt(0)
+                experimentSamplesBuffer.add(pt)
+                _activeExperiment.value = cur.copy(
+                    elapsedSec = elapsedSec,
+                    samples = experimentSamplesBuffer.toList(),
+                    primarySeries = experimentSamplesBuffer.map { it.valA }.takeLast(120),
+                    secondarySeries = experimentSamplesBuffer.mapNotNull { it.valB }.takeLast(120),
+                    metrics = listOf(
+                        ExperimentMetricReadout("Total Slope", "%.2f".format(totalDeg), "°"),
+                        ExperimentMetricReadout("Grade", "%.1f".format(gradePct), "%"),
+                        ExperimentMetricReadout("Rel Pitch", "%+.2f".format(relPitch), "°"),
+                        ExperimentMetricReadout("Rel Roll", "%+.2f".format(relRoll), "°")
+                    ),
+                    statusDetail = "Inclination ${"%.2f".format(totalDeg)}° (${"%.1f".format(gradePct)}% grade)"
+                )
+            }
+
+            BuiltinExperimentType.ELEVATOR_VERTICAL -> {
+                val pNow = env.pressureHpa
+                val pRef = cur.elevatorRefPressureHpa ?: pNow
+                val deltaH = if (pNow != null && pRef != null) PhysicsExperimentEngine.barometricDeltaHeightMeters(pNow, pRef) else 0f
+                val azWorld = ori.linearAccelWorld.z
+                elevatorVelocityZ = elevatorVelocityZ * 0.985f + azWorld * dt
+                elevatorDispZ += elevatorVelocityZ * dt
+                val pt = ExperimentSamplePoint(elapsedSec, deltaH, azWorld, elevatorVelocityZ)
+                if (experimentSamplesBuffer.size >= 1500) experimentSamplesBuffer.removeAt(0)
+                experimentSamplesBuffer.add(pt)
+                _activeExperiment.value = cur.copy(
+                    elapsedSec = elapsedSec,
+                    elevatorRefPressureHpa = pRef,
+                    samples = experimentSamplesBuffer.toList(),
+                    primarySeries = experimentSamplesBuffer.map { it.valA }.takeLast(120),
+                    secondarySeries = experimentSamplesBuffer.mapNotNull { it.valB }.takeLast(120),
+                    metrics = listOf(
+                        ExperimentMetricReadout("Baro Δh", "%+.2f".format(deltaH), "m"),
+                        ExperimentMetricReadout("Vert a_z", "%+.2f".format(azWorld), "m/s²"),
+                        ExperimentMetricReadout("Est v_z", "%+.2f".format(env.variometerMs ?: elevatorVelocityZ), "m/s"),
+                        ExperimentMetricReadout("Pressure", pNow?.let { "%.2f".format(it) } ?: "No Baro", "hPa")
+                    ),
+                    statusDetail = if (pNow != null) "Vertical Δh = ${"%+.2f".format(deltaH)} m (a_z=${"%+.2f".format(azWorld)} m/s²)" else "No barometer — tracking vertical inertial a_z"
+                )
+            }
+
+            BuiltinExperimentType.MAGNETIC_OPTICAL_GATE -> {
+                val valNow = if (cur.gateUseOptical) (env.illuminanceLux ?: 0f) else mag.totalMagnitudeUt
+                val unit = if (cur.gateUseOptical) "lx" else "µT"
+                val thresh = cur.gateThresholdValue
+                val events = cur.eventTimestampsSec.toMutableList()
+                val isHigh = valNow >= thresh
+                if (!gateWasHigh && isHigh) {
+                    if (events.isEmpty() || (elapsedSec - events.last()) > 0.08f) {
+                        events.add(elapsedSec)
+                    }
+                    gateWasHigh = true
+                } else if (gateWasHigh && valNow < thresh * 0.92f) {
+                    gateWasHigh = false
+                }
+                val periods = (1 until events.size).map { events[it] - events[it - 1] }
+                val avgPeriod = if (periods.isNotEmpty()) periods.average().toFloat() else 0f
+                val rpm = if (avgPeriod > 1e-4f) 60f / avgPeriod else 0f
+                val pt = ExperimentSamplePoint(elapsedSec, valNow, thresh, rpm)
+                if (experimentSamplesBuffer.size >= 1500) experimentSamplesBuffer.removeAt(0)
+                experimentSamplesBuffer.add(pt)
+                _activeExperiment.value = cur.copy(
+                    elapsedSec = elapsedSec,
+                    samples = experimentSamplesBuffer.toList(),
+                    primarySeries = experimentSamplesBuffer.map { it.valA }.takeLast(120),
+                    eventTimestampsSec = events,
+                    metrics = listOf(
+                        ExperimentMetricReadout("Gate Hits", "${events.size}", ""),
+                        ExperimentMetricReadout("RPM", if (rpm > 0f) "%.1f".format(rpm) else "--", "RPM"),
+                        ExperimentMetricReadout("Period T", if (avgPeriod > 0f) "%.3f".format(avgPeriod) else "--", "s"),
+                        ExperimentMetricReadout("Signal", "%.1f".format(valNow), unit)
+                    ),
+                    statusDetail = "${if (cur.gateUseOptical) "Optical" else "Magnetic"} Gate: ${events.size} pulses • ${if (rpm > 0f) "${"%.1f".format(rpm)} RPM" else "pass threshold $thresh $unit"}"
+                )
+            }
+        }
+    }
+
+    fun saveCustomExperimentConfig(config: CustomExperimentConfig) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val savedId = repository.saveCustomExperiment(config)
+            val loaded = repository.getCustomExperimentById(savedId) ?: config.copy(id = savedId)
+            _activeExperiment.value = _activeExperiment.value.copy(
+                selectedBuiltin = null,
+                selectedCustom = loaded,
+                startDelaySec = loaded.startDelaySec,
+                targetDurationSec = loaded.durationSec,
+                statusDetail = "Saved custom experiment '${loaded.name}'."
+            )
+            _statusBanner.value = "Saved custom experiment: ${loaded.name}"
+        }
+    }
+
+    fun deleteCustomExperiment(id: Long) {
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.deleteCustomExperiment(id)
+            if (_activeExperiment.value.selectedCustom?.id == id) {
+                selectBuiltinExperiment(BuiltinExperimentType.PENDULUM)
+            }
+            _statusBanner.value = "Deleted custom experiment."
+        }
+    }
+
+    fun importCustomExperimentJson(jsonText: String): Boolean {
+        val parsed = PhysicsExperimentEngine.fromJsonString(jsonText)
+        if (parsed == null) {
+            _statusBanner.value = "Invalid custom experiment JSON."
+            return false
+        }
+        saveCustomExperimentConfig(parsed.copy(id = 0L))
+        return true
+    }
+
+    fun exportCustomExperimentDefinition(config: CustomExperimentConfig) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { exporter.exportCustomExperimentJson(config) }
+                .onSuccess { res ->
+                    _lastExportResult.value = res
+                    _statusBanner.value = "Exported JSON: ${res.file.name}"
+                }
+                .onFailure { err ->
+                    _statusBanner.value = "Export failed: ${err.localizedMessage}"
+                }
+        }
+    }
+
+    fun saveActiveExperimentRunToHistory() {
+        val cur = _activeExperiment.value
+        val pts = experimentSamplesBuffer.toList().ifEmpty { cur.samples }
+        if (pts.isEmpty()) {
+            _statusBanner.value = "Capture samples before saving run."
+            return
+        }
+        val csv = buildString {
+            appendLine("t_sec,channel_a,channel_b,derived")
+            pts.forEach { p ->
+                appendLine("${"%.4f".format(p.tSec)},${p.valA},${p.valB ?: ""},${p.derivedVal}")
+            }
+        }
+        val metricsStr = cur.metrics.joinToString(" | ") { "${it.label}: ${it.value} ${it.unit}".trim() }
+        val run = ExperimentRunSummary(
+            experimentKey = cur.activeKey,
+            experimentName = cur.activeTitle,
+            isCustom = cur.isCustom,
+            startedAtMs = if (cur.startedAtMs > 0L) cur.startedAtMs else System.currentTimeMillis(),
+            durationSec = cur.elapsedSec,
+            sampleCount = pts.size,
+            summaryHeadline = cur.statusDetail,
+            metricsPipe = metricsStr,
+            csvData = csv
+        )
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.insertExperimentRun(run)
+            _statusBanner.value = "Saved experiment run '${cur.activeTitle}' (${pts.size} samples)."
+        }
+    }
+
+    fun exportActiveExperimentCsv() {
+        val cur = _activeExperiment.value
+        val pts = experimentSamplesBuffer.toList().ifEmpty { cur.samples }
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { exporter.exportExperimentCsv(cur.activeTitle, cur.statusDetail, pts) }
+                .onSuccess { res ->
+                    _lastExportResult.value = res
+                    _statusBanner.value = "Exported Experiment CSV: ${res.file.name}"
+                }
+                .onFailure { err ->
+                    _statusBanner.value = "Export failed: ${err.localizedMessage}"
+                }
+        }
+    }
+
+    fun deleteExperimentRun(runId: Long) {
+        viewModelScope.launch(Dispatchers.IO) { repository.deleteExperimentRun(runId) }
+    }
+
     fun restoreDefaultSettings() {
         viewModelScope.launch {
             settingsRepository.restoreDefaults()
@@ -1388,6 +2109,8 @@ class EnvironViewModel(application: Application) : AndroidViewModel(application)
     fun getCapabilityReport(): DeviceCapabilityReport = sensorManager.getCapabilitySummary()
 
     override fun onCleared() {
+        experimentJob?.cancel()
+        toneGenerator.stop()
         gridCaptureJob?.cancel()
         sensorManager.stopAcquisition()
         telemetryMonitor.stop()

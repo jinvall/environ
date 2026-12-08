@@ -339,4 +339,73 @@ class ScientificEnginesTest {
         assertTrue(est.gradientVectors.isNotEmpty())
         assertTrue(est.inferredSourceType.contains("Acoustically-Derived"))
     }
+
+    @Test
+    fun `physics experiment engine computes pendulum gravity, doppler velocity, autocorrelation and spring damping`() {
+        // 1. Pendulum with known period T = 2.0 s and L = 0.993 m -> g ~ 9.80 m/s^2
+        val pendulumPts = (0..120).map { i ->
+            val t = i * 0.05f
+            val valA = sin(2.0 * PI * t / 2.0).toFloat()
+            com.example.core.model.ExperimentSamplePoint(t, valA, 0f, valA)
+        }
+        val pendRes = com.example.core.analytics.PhysicsExperimentEngine.analyzePendulum(pendulumPts, lengthMeters = 0.993f)
+        assertNotNull(pendRes)
+        assertEquals(2.0f, pendRes!!.periodSec, 0.08f)
+        assertEquals(9.81f, pendRes.gravityMs2, 0.6f)
+
+        // 2. Doppler effect at f0 = 1000 Hz shifted +29.1 Hz -> v ~ 10 m/s
+        val dop = com.example.core.analytics.PhysicsExperimentEngine.computeDoppler(peakFreqHz = 1029.1f, baseFreqHz = 1000f, speedOfSoundMs = 343.2f)
+        assertEquals(29.1f, dop.deltaHz, 0.1f)
+        assertEquals(10.0f, dop.radialVelocityMs, 0.25f)
+
+        // 3. Time-domain normalized autocorrelation on 220 Hz sinusoid
+        val sr = 4410f
+        val pcm = FloatArray(441) { i -> sin(2.0 * PI * 220.0 * i / sr).toFloat() }
+        val auto = com.example.core.analytics.PhysicsExperimentEngine.computeNormalizedAutocorrelation(pcm, sr, minFreqHz = 60f, maxFreqHz = 800f)
+        assertNotNull(auto)
+        assertEquals(220f, auto!!.frequencyHz, 6f)
+
+        // 4. Damped spring oscillator (f0 = 2.0 Hz, m = 0.5 kg) -> k = 0.5 * (4*pi)^2 ~ 78.96 N/m
+        val springPts = (0..160).map { i ->
+            val t = i * 0.025f
+            val decay = kotlin.math.exp(-0.2 * t)
+            val v = (decay * sin(2.0 * PI * 2.0 * t)).toFloat()
+            com.example.core.model.ExperimentSamplePoint(t, v, abs(v), v)
+        }
+        val springRes = com.example.core.analytics.PhysicsExperimentEngine.analyzeSpringOscillator(springPts, massKg = 0.5f)
+        assertNotNull(springRes)
+        assertEquals(2.0f, springRes!!.frequencyHz, 0.12f)
+        assertTrue(springRes.dampingRatio > 0.005f)
+        assertEquals(78.96f, springRes.springConstantNm, 10f)
+    }
+
+    @Test
+    fun `custom experiment threshold event counter computes rpm and json round-trip succeeds`() {
+        val cfg = com.example.core.model.CustomExperimentConfig(
+            name = "Wheel Tachometer",
+            description = "Counts magnetic pulses per rotation",
+            channelAName = "MAG_TOTAL",
+            analysisMode = com.example.core.model.ExperimentAnalysisMode.THRESHOLD_EVENT_COUNTER,
+            unitLabel = "µT",
+            threshold = 60f,
+            toneEnabled = true,
+            toneFreqHz = 520f
+        )
+        // 1 pulse per 0.5s -> 2 Hz = 120 RPM
+        val pts = (0..60).map { i ->
+            val t = i * 0.05f
+            val cyclePos = (t % 0.5f)
+            val signal = if (cyclePos < 0.15f) 85f else 45f
+            com.example.core.model.ExperimentSamplePoint(t, signal, null, signal)
+        }
+        val res = com.example.core.analytics.PhysicsExperimentEngine.evaluateCustomExperiment(cfg, pts)
+        assertTrue(res.metrics.any { it.label == "RPM" && it.value.toFloat() in 110f..130f })
+
+        val json = com.example.core.analytics.PhysicsExperimentEngine.toJsonString(cfg)
+        val decoded = com.example.core.analytics.PhysicsExperimentEngine.fromJsonString(json)
+        assertNotNull(decoded)
+        assertEquals("Wheel Tachometer", decoded?.name)
+        assertEquals(com.example.core.model.ExperimentAnalysisMode.THRESHOLD_EVENT_COUNTER, decoded?.analysisMode)
+        assertEquals(520f, decoded?.toneFreqHz ?: 0f, 0.1f)
+    }
 }

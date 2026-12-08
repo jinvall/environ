@@ -165,4 +165,84 @@ class ExampleRobolectricTest {
             .performScrollToNode(androidx.compose.ui.test.hasTestTag("vibration_discrimination_card"))
         composeRule.onNodeWithTag("vibration_discrimination_card").assertIsDisplayed()
     }
+
+    @Test
+    fun `room database persists custom experiments and experiment run summaries`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = androidx.room.Room.inMemoryDatabaseBuilder(context, EnvironDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        val repo = ObservationRepository(db)
+        repo.ensureDefaultCustomExperiments()
+
+        val expId = repo.saveCustomExperiment(
+            com.example.core.model.CustomExperimentConfig(
+                name = "Resonance Pipe",
+                description = "Track acoustic level vs frequency",
+                channelAName = "MICROPHONE_DBFS",
+                analysisMode = com.example.core.model.ExperimentAnalysisMode.FFT_DOMINANT_FREQ,
+                unitLabel = "dBFS",
+                toneEnabled = true,
+                toneFreqHz = 660f
+            )
+        )
+        val loadedExp = repo.getCustomExperimentById(expId)
+        assertNotNull(loadedExp)
+        assertEquals("Resonance Pipe", loadedExp?.name)
+        assertEquals(660f, loadedExp?.toneFreqHz ?: 0f, 0.1f)
+
+        val runId = repo.insertExperimentRun(
+            com.example.core.model.ExperimentRunSummary(
+                experimentKey = "custom_$expId",
+                experimentName = "Resonance Pipe",
+                isCustom = true,
+                startedAtMs = 10_000L,
+                durationSec = 12.5f,
+                sampleCount = 240,
+                summaryHeadline = "Peak 660.2 Hz",
+                metricsPipe = "Dom Freq: 660.2 Hz",
+                csvData = "t_sec,channel_a,channel_b,derived\n0.0,-20,, -20\n"
+            )
+        )
+        val loadedRun = repo.getExperimentRunById(runId)
+        assertNotNull(loadedRun)
+        assertEquals(240, loadedRun?.sampleCount)
+        db.close()
+    }
+
+    @Test
+    fun `experiments screen opens from drawer and displays phyphox presets and custom builder`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val vm = EnvironViewModel(app)
+        composeRule.setContent {
+            EnvironTheme(darkTheme = true) {
+                EnvironRootApp(vm)
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("open_drawer_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("drawer_experiments").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("• Experiments").assertIsDisplayed()
+        composeRule.onNodeWithTag("experiments_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("create_custom_experiment_button").assertIsDisplayed()
+
+        // Open built-in Pendulum preset into Runner mode
+        composeRule.onNodeWithTag("experiments_screen")
+            .performScrollToNode(hasTestTag("builtin_exp_pendulum"))
+        composeRule.onNodeWithTag("builtin_exp_pendulum").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("experiments_screen")
+            .performScrollToNode(hasTestTag("experiment_play_pause_button"))
+        composeRule.onNodeWithTag("experiment_play_pause_button").assertIsDisplayed()
+
+        // Open Custom Experiment Builder dialog and verify fields
+        composeRule.onNodeWithTag("experiments_screen")
+            .performScrollToNode(hasTestTag("create_custom_experiment_button"))
+        composeRule.onNodeWithTag("create_custom_experiment_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("custom_exp_name_input").assertIsDisplayed()
+        composeRule.onNodeWithTag("save_custom_experiment_button").assertIsDisplayed()
+    }
 }

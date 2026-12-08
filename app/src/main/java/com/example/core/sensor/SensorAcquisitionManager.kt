@@ -545,6 +545,9 @@ class SensorAcquisitionManager(private val context: Context) : SensorEventListen
     fun getChannelSamples(channel: SignalChannel, limit: Int = 512): FloatArray =
         channelBuffers[channel]?.snapshot(limit) ?: FloatArray(0)
 
+    fun getLatestChannelValue(channel: SignalChannel): Float? =
+        channelBuffers[channel]?.snapshot(1)?.firstOrNull()
+
     fun getChannelRateHz(channel: SignalChannel): Float {
         if (channel == SignalChannel.MICROPHONE_PCM) {
             return sensorMetaMap.values.firstOrNull { it.category == SensorCategory.AUDIO && it.effectiveHz > 100f }?.effectiveHz ?: 44100f
